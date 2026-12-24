@@ -24,6 +24,7 @@ const (
 	BeforeSwitch  = "switch"
 	BeforeRestore = "before-restore"
 	BeforeUpdate  = "before-update"
+	BeforeDelete  = "deleted"
 )
 
 type Backup struct {
@@ -159,18 +160,9 @@ func (s Store) Restore(name, file string, progress func(int)) error {
 		return fmt.Errorf("no backup called %q", file)
 	}
 	tmp := s.staging("restore", name)
-	if err := os.RemoveAll(tmp); err != nil {
-		return err
-	}
 	defer os.RemoveAll(tmp)
-	if err := unpack(filepath.Join(s.BackupDir(name), file), tmp, func(p int) { progress(p / 2) }); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("no backup called %q", file)
-		}
-		return fmt.Errorf("that backup can't be read, so nothing was changed: %w", err)
-	}
-	if err := ReadJSON(filepath.Join(tmp, worldInfo), &World{}); err != nil {
-		return fmt.Errorf("that backup is incomplete, so nothing was changed: %w", err)
+	if err := s.unpackBackup(name, file, tmp, func(p int) { progress(p / 2) }); err != nil {
+		return err
 	}
 	if _, err := s.Backup(name, BeforeRestore, func(p int) { progress(50 + p/2) }, nil); err != nil {
 		return fmt.Errorf("couldn't back up the current world, so nothing was changed: %w", err)
@@ -244,7 +236,7 @@ func (s Store) Recover() error {
 				errs = errors.Join(errs, os.Rename(path, s.WorldDir(name)))
 				continue
 			}
-		} else if !strings.HasPrefix(e.Name(), ".import-") && !strings.HasPrefix(e.Name(), ".restore-") {
+		} else if !strings.HasPrefix(e.Name(), ".import-") && !strings.HasPrefix(e.Name(), ".restore-") && !strings.HasPrefix(e.Name(), ".deleted-") {
 			continue
 		}
 		errs = errors.Join(errs, os.RemoveAll(path))

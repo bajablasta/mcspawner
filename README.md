@@ -27,6 +27,8 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 - **Backups** are zips, with the 10 newest kept per world. They're on the same drive as
   your worlds, so copy important ones somewhere else too. Restoring also brings back
   that backup's settings, whitelist and Minecraft version.
+- **Deleting** a world makes a final backup and keeps its others. Press `n` to bring it back.
+  To remove it for good, delete its folder from `backups` too.
 - **Java** is downloaded for you and kept separate from any Java you have installed.
   Downloads come from Mojang and Adoptium and are checked against published checksums.
 

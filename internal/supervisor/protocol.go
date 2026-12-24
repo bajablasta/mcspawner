@@ -12,7 +12,7 @@ var errAlreadyServing = errors.New("a supervisor is already running")
 
 // protocol changes whenever clients and supervisors of different builds would
 // misunderstand each other.
-const protocol = 4
+const protocol = 5
 
 // compatible is the oldest supervisor this build can still control. It matters
 // when the app is updated during a game: newer requests are refused by the old
@@ -52,7 +52,8 @@ type State struct {
 type Request struct {
 	ID int    `json:"id"`
 	Op string `json:"op"` // start, stop, restart, switch, kill, command, set,
-	// or a job: backup, restore, import, export, update, allow, disallow
+	// or a job: backup, restore, import, export, update, allow, disallow,
+	// delete, undelete
 	World   string `json:"world,omitempty"`
 	File    string `json:"file,omitempty"`    // backup to restore
 	Source  string `json:"source,omitempty"`  // folder to import

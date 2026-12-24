@@ -270,3 +270,20 @@ func TestVersionToggle(t *testing.T) {
 		t.Fatalf("%d rows", count())
 	}
 }
+
+func TestDeleteNeedsTheName(t *testing.T) {
+	m := phone(t)
+	m.state = sup.State{Phase: sup.Running, World: "Shaolin"}
+	m.store.CreateWorld("Shaolin", "26.4.1")
+	m.deleteWorld("Shaolin")
+	if m.screen != pick || !m.bad {
+		t.Fatal("offered to delete a running world")
+	}
+	m.state.Phase = sup.Stopped
+	m.deleteWorld("Shaolin")
+	m.input.SetValue("Shaolim")
+	m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.screen != pick || !strings.Contains(m.notice, "nothing was deleted") {
+		t.Fatalf("screen %d, %q", m.screen, m.notice)
+	}
+}

@@ -173,10 +173,37 @@ func (m *model) addWorldFrom(saves []store.Save) {
 		}
 		items = append(items, it)
 	}
+	for i, d := range m.store.DeletedWorlds() {
+		it := item{label: d.Name, detail: shortTime(d.Last.Time), run: func(m *model) tea.Cmd { m.undelete(d); return nil }}
+		if i == 0 {
+			it.heading = "Restore a deleted world"
+		}
+		items = append(items, it)
+	}
 	m.pick("Add a world", items)
 	if len(saves) == 0 {
 		m.list.note = "No singleplayer worlds found to import."
 	}
+}
+
+func (m *model) undelete(d store.DeletedWorld) {
+	restore := func(m *model, name string) {
+		m.selectNext = name
+		m.send(sup.Request{Op: "undelete", File: d.Dir, World: name})
+	}
+	if !m.hasWorld(d.Name) {
+		restore(m, d.Name)
+		return
+	}
+	m.ask("Name for the restored world", "You already have a world called "+d.Name+".", "", func(m *model, name string) tea.Cmd {
+		if name == "" {
+			m.addWorld()
+			return nil
+		}
+		restore(m, name)
+		return nil
+	})
+	m.question.back = (*model).addWorld
 }
 
 func (m *model) importSave(v store.Save) tea.Cmd {
@@ -238,7 +265,7 @@ func (m *model) backups() {
 		when := shortTime(b.Time)
 		detail := sup.Size(b.Size)
 		if b.Kind != store.Manual {
-			detail += " · " + map[string]string{store.BeforeSwitch: "on switch", store.BeforeRestore: "pre-restore", store.BeforeUpdate: "pre-update"}[b.Kind]
+			detail += " · " + map[string]string{store.BeforeSwitch: "on switch", store.BeforeRestore: "pre-restore", store.BeforeUpdate: "pre-update", store.BeforeDelete: "on delete"}[b.Kind]
 		}
 		items = append(items, item{label: when, detail: strings.TrimSuffix(detail, " · "), run: func(m *model) tea.Cmd {
 			m.confirmRestore(name, b.File, when)

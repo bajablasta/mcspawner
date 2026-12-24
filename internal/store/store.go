@@ -174,6 +174,9 @@ func (s Store) CreateWorldWith(w World, props map[string]string) error {
 			return err
 		}
 	}
+	if err := s.setAside(w.Name); err != nil {
+		return err
+	}
 	return writeWorldFiles(s.WorldDir(w.Name), w, props)
 }
 

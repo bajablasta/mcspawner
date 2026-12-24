@@ -60,4 +60,14 @@ expect "running: Smoke" "$app" start Smoke
 "$app" say "scoreboard players get marker probe"
 logged "marker has 1 [probe]"
 expect "stopped" "$app" stop
+
+echo "-- deleting the world and bringing it back"
+expect "Deleted Smoke" "$app" delete Smoke --yes
+expect "Smoke  (" "$app" deleted
+expect "Restored Smoke" "$app" undelete Smoke
+expect "running: Smoke" "$app" start Smoke
+"$app" say "scoreboard players get marker probe"
+logged "marker has 1 [probe]"
+expect "stop Smoke before deleting" "$app" delete Smoke --yes
+expect "stopped" "$app" stop
 echo "PASSED"

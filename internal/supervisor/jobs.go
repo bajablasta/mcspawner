@@ -17,7 +17,11 @@ import (
 const saveTimeout = 60 * time.Second
 
 func isJob(op string) bool {
-	return op == "backup" || op == "restore" || op == "import" || op == "update" || op == "export" || op == "allow" || op == "disallow"
+	switch op {
+	case "backup", "restore", "import", "export", "update", "allow", "disallow", "delete", "undelete":
+		return true
+	}
+	return false
 }
 
 // job runs a slow file operation. Only one runs at a time, and it carries on
@@ -34,6 +38,10 @@ func (sv *supervisor) job(r Request) (string, error) {
 		return "Restored " + r.World, sv.restore(r.World, r.File)
 	case "update":
 		return fmt.Sprintf("%s will open in %s from now on", r.World, r.Version), sv.update(r.World, r.Version)
+	case "delete":
+		return "Deleted " + r.World + ". You can restore it from Add world.", sv.delete(r.World)
+	case "undelete":
+		return "Restored " + r.World, sv.undelete(r.File, r.World)
 	case "allow", "disallow":
 		return sv.allow(r.World, r.Value, r.Op == "allow")
 	case "export":
@@ -253,6 +261,44 @@ func (sv *supervisor) restore(name, file string) error {
 	}
 	defer sv.end()
 	return sv.store.Restore(w.Name, file, sv.progress(task))
+}
+
+func (sv *supervisor) delete(name string) error {
+	sv.mu.Lock()
+	w, err := sv.store.World(name)
+	if err == nil && sv.state.World == w.Name && sv.state.Phase != Stopped {
+		err = fmt.Errorf("stop %s before deleting it", w.Name)
+	}
+	task := "Deleting " + w.Name
+	if err == nil {
+		err = sv.begin(task)
+	}
+	sv.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	defer sv.end()
+	if err := sv.store.Delete(w.Name, sv.progress(task)); err != nil {
+		return err
+	}
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	if sv.state.Phase == Stopped && sv.state.World == w.Name {
+		sv.state.World, sv.state.Error = "", ""
+	}
+	return nil
+}
+
+func (sv *supervisor) undelete(dir, name string) error {
+	task := "Restoring " + name
+	sv.mu.Lock()
+	err := sv.begin(task)
+	sv.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	defer sv.end()
+	return sv.store.Undelete(dir, name, sv.progress(task))
 }
 
 func (sv *supervisor) importWorld(r Request) error {

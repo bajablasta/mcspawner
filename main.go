@@ -32,6 +32,9 @@ With no command, opens the interface.
   backup <world>           back up now, even while it's running
   backups <world>          list backups
   restore <world> <file>   go back to a backup
+  delete <world> --yes     back up a world one last time, then delete it
+  deleted                  list deleted worlds
+  undelete <world> [name]  bring one back
   export <world> [name]    copy a world to Singleplayer
   update <world> [version] move to a newer Minecraft version
   allow <world> <player>   add someone to the whitelist
@@ -103,6 +106,21 @@ func run(args []string) error {
 			return errors.New(`usage: ` + store.App + ` restore "<world>" <file>`)
 		}
 		return control(s, supervisor.Request{Op: "restore", World: args[1], File: args[2]}, "")
+	case "delete":
+		if len(args) != 3 || args[2] != "--yes" {
+			return errors.New(`usage: ` + store.App + ` delete "<world>" --yes`)
+		}
+		return control(s, supervisor.Request{Op: "delete", World: args[1]}, "")
+	case "deleted":
+		for _, d := range s.DeletedWorlds() {
+			fmt.Printf("%s  (%s)\n", d.Dir, d.Last.Time.Format("2006-01-02 15:04"))
+		}
+		return nil
+	case "undelete":
+		if len(args) < 2 || len(args) > 3 {
+			return errors.New(`usage: ` + store.App + ` undelete "<world>" ["<name>"]`)
+		}
+		return control(s, supervisor.Request{Op: "undelete", File: args[1], World: args[len(args)-1]}, "")
 	case "export":
 		if len(args) < 2 || len(args) > 3 {
 			return errors.New(`usage: ` + store.App + ` export "<world>" ["<name>"]`)

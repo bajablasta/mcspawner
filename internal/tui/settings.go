@@ -107,10 +107,30 @@ func (m *model) settings(name string) {
 	}
 	items = append(items,
 		item{label: "Minecraft version", detail: w.Version, run: func(m *model) tea.Cmd { return m.versions(name, w.Version) }},
-		item{label: "All settings", run: func(m *model) tea.Cmd { m.allRow = 0; m.allSettings(name); return nil }})
+		item{label: "All settings", run: func(m *model) tea.Cmd { m.allRow = 0; m.allSettings(name); return nil }},
+		item{label: "Delete world", run: func(m *model) tea.Cmd { m.deleteWorld(name); return nil }})
 	m.pick("Settings for "+name, items)
 	m.list.reload = f.open
 	m.list.row, m.list.selected = &m.settingsRow, m.settingsRow
+}
+
+// deleteWorld wants the name typed out, so that it can't happen by accident.
+func (m *model) deleteWorld(name string) {
+	if m.state.World == name && m.state.Phase != sup.Stopped {
+		m.settings(name)
+		m.say("Stop "+name+" before deleting it.", true)
+		return
+	}
+	m.ask("Type "+name+" to delete it", "A final backup is made first, so you can restore it later.", "", func(m *model, typed string) tea.Cmd {
+		if !strings.EqualFold(typed, name) {
+			m.settings(name)
+			m.say("That didn't match, so nothing was deleted.", false)
+			return nil
+		}
+		m.send(sup.Request{Op: "delete", World: name})
+		return nil
+	})
+	m.question.back = func(m *model) { m.settings(name) }
 }
 
 // worldForm edits an existing world through the supervisor.

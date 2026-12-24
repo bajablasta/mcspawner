@@ -87,6 +87,9 @@ func (s Store) Import(src, name, version string, progress func(int)) error {
 	if err := writeWorldFiles(tmp, World{Name: name, Version: version}, extra); err != nil {
 		return err
 	}
+	if err := s.setAside(name); err != nil {
+		return err
+	}
 	return os.Rename(tmp, s.WorldDir(name))
 }
 
