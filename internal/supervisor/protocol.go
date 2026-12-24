@@ -12,7 +12,7 @@ var errAlreadyServing = errors.New("a supervisor is already running")
 
 // protocol changes whenever clients and supervisors of different builds would
 // misunderstand each other.
-const protocol = 5
+const protocol = 6
 
 // compatible is the oldest supervisor this build can still control. It matters
 // when the app is updated during a game: newer requests are refused by the old

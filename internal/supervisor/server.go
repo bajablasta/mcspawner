@@ -34,7 +34,8 @@ type runRecord struct {
 }
 
 type supervisor struct {
-	store store.Store
+	store    store.Store
+	listener net.Listener
 
 	mu       sync.Mutex
 	state    State
@@ -76,7 +77,7 @@ func Serve(s store.Store) error {
 		log.Printf("tidying up: %v", err)
 	}
 
-	sv := &supervisor{store: s, state: State{Phase: Stopped}, clients: map[chan Event]struct{}{}, idle: time.Now()}
+	sv := &supervisor{store: s, listener: l, state: State{Phase: Stopped}, clients: map[chan Event]struct{}{}, idle: time.Now()}
 	sv.reattach()
 	go sv.tick(l)
 	for {
@@ -218,8 +219,21 @@ func (sv *supervisor) do(r Request) (string, error) {
 		return "", sv.proc.kill()
 	case "command":
 		return "", sv.command(r.Text)
+	case "retire":
+		return "", sv.retire()
 	}
 	return "", fmt.Errorf("unknown request %q", r.Op)
+}
+
+// retire makes way for a newer build, unless there's still something to look
+// after or another window is using this one.
+func (sv *supervisor) retire() error {
+	if sv.state.Phase != Stopped || sv.state.Task != "" || len(sv.clients) > 1 {
+		return errors.New("still in use")
+	}
+	sv.state.Task = "Closing" // so that nothing new begins
+	sv.listener.Close()
+	return nil
 }
 
 func (sv *supervisor) start(name string) error {
