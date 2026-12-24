@@ -121,6 +121,22 @@ var ranges = map[string][2]int{
 	"max-players": {1, 1000}, "view-distance": {3, 32}, "simulation-distance": {3, 32}, "server-port": {1, 65535},
 }
 
+// Choices lists the values a setting can have, or nil if it's free text.
+// Minecraft adds settings over time, so one that is true or false now counts.
+func Choices(key, current string) []string {
+	if c := choices[key]; c != nil {
+		return c
+	}
+	switch key {
+	case "white-list", "online-mode", "enforce-whitelist":
+		return []string{"true", "false"}
+	}
+	if current == "true" || current == "false" {
+		return []string{"true", "false"}
+	}
+	return nil
+}
+
 // CheckSetting validates a value for a world that doesn't exist yet.
 func CheckSetting(key, value string) error {
 	if key == Memory {
@@ -137,12 +153,8 @@ func check(key, value, current string) error {
 	if strings.ContainsFunc(value, unicode.IsControl) {
 		return errors.New("that contains characters a setting can't hold")
 	}
-	if c := choices[key]; c != nil && !slices.Contains(c, value) {
+	if c := Choices(key, current); c != nil && !slices.Contains(c, value) {
 		return fmt.Errorf("%s must be one of: %s", key, strings.Join(c, ", "))
-	}
-	isBool := func(v string) bool { return v == "true" || v == "false" }
-	if (isBool(current) || key == "white-list" || key == "online-mode" || key == "enforce-whitelist") && !isBool(value) {
-		return fmt.Errorf("%s must be true or false", key)
 	}
 	n, err := strconv.Atoi(value)
 	if r, ok := ranges[key]; ok && (err != nil || n < r[0] || n > r[1]) {

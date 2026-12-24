@@ -287,3 +287,47 @@ func TestDeleteNeedsTheName(t *testing.T) {
 		t.Fatalf("screen %d, %q", m.screen, m.notice)
 	}
 }
+
+// Settings with a fixed set of values are picked from a list, never typed.
+func TestAllSettingsOffersChoices(t *testing.T) {
+	m := phone(t)
+	m.store.CreateWorldWith(store.World{Name: "W", Version: "26.4.1", MemoryMB: 2048}, map[string]string{"online-mode": "true", "white-list": "true", "hardcore": "false", "difficulty": "easy", "motd": "hi"})
+	open := func(key string) {
+		t.Helper()
+		m.allSettings("W")
+		for i, it := range m.list.items {
+			if it.label == key {
+				m.list.selected = i
+				m.pickKey("enter")
+				return
+			}
+		}
+		t.Fatalf("no %s", key)
+	}
+	labels := func() (out []string) {
+		for _, it := range m.list.items {
+			out = append(out, it.label)
+		}
+		return out
+	}
+	open("hardcore")
+	if got := fmt.Sprint(labels()); m.screen != pick || got != "[true false]" || m.list.selected != 1 {
+		t.Fatalf("screen %d, %s, on row %d", m.screen, got, m.list.selected)
+	}
+	open("difficulty")
+	if got := fmt.Sprint(labels()); m.screen != pick || got != "[peaceful easy normal hard]" {
+		t.Fatalf("screen %d, %s", m.screen, got)
+	}
+	open("motd")
+	if m.screen != ask {
+		t.Fatal("free text can't be typed")
+	}
+	for _, key := range []string{"online-mode", "white-list"} {
+		open(key)
+		m.pickKey("down")
+		m.pickKey("enter")
+		if m.screen != confirm {
+			t.Errorf("turned off %s without asking", key)
+		}
+	}
+}

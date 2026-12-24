@@ -160,7 +160,7 @@ func (m *model) choose(f form, title, key, current string, values []string, show
 		}
 		items = append(items, item{label: show(v), detail: detail, run: func(m *model) tea.Cmd {
 			f.open(m)
-			f.set(m, key, v)
+			m.apply(f, key, v)
 			return nil
 		}})
 	}
@@ -173,33 +173,37 @@ func (m *model) choose(f form, title, key, current string, values []string, show
 func (m *model) edit(f form, label, hint, key, value string) {
 	m.ask(label, hint, value, func(m *model, text string) tea.Cmd {
 		f.open(m)
-		if key == "online-mode" && text == "false" {
-			m.confirm("Turn off account checks?", "Anyone who can reach this computer could join using your name.", func(m *model, _ string) tea.Cmd {
-				f.open(m)
-				f.set(m, key, text)
-				return nil
-			}, nil)
-			m.question.back = f.open
-			return nil
-		}
-		f.set(m, key, text)
+		m.apply(f, key, text)
 		return nil
 	})
 	m.question.back = f.open
 }
 
-func (m *model) whitelist(f form, on bool) {
-	if !on {
-		f.open(m)
-		f.set(m, "white-list", "true")
+// apply changes a setting, asking first if that would let strangers in.
+func (m *model) apply(f form, key, value string) {
+	title, hint := "", ""
+	switch {
+	case value != "false" || f.get(key, "") == "false":
+	case key == "online-mode":
+		title, hint = "Turn off account checks?", "Anyone who can reach this computer could join using your name."
+	case key == "white-list":
+		title, hint = "Turn off the whitelist?", "Anyone with a Minecraft account who can reach this computer could join."
+	}
+	if title == "" {
+		f.set(m, key, value)
 		return
 	}
-	m.confirm("Turn off the whitelist?", "Anyone with a Minecraft account who can reach this computer could join.", func(m *model, _ string) tea.Cmd {
+	m.confirm(title, hint, func(m *model, _ string) tea.Cmd {
 		f.open(m)
-		f.set(m, "white-list", "false")
+		f.set(m, key, value)
 		return nil
 	}, nil)
 	m.question.back = f.open
+}
+
+func (m *model) whitelist(f form, on bool) {
+	f.open(m)
+	m.apply(f, "white-list", strconv.FormatBool(!on))
 }
 
 func (m *model) allSettings(name string) {
@@ -216,7 +220,11 @@ func (m *model) allSettings(name string) {
 			shown, value, hint = "hidden", "", "The current value is hidden. Enter a new one, or esc to keep it."
 		}
 		items = append(items, item{label: p.Key, detail: shown, run: func(m *model) tea.Cmd {
-			m.edit(f, p.Key, hint, p.Key, value)
+			if values := store.Choices(p.Key, p.Value); values != nil {
+				m.choose(f, p.Key, p.Key, p.Value, values, plain)
+			} else {
+				m.edit(f, p.Key, hint, p.Key, value)
+			}
 			return nil
 		}})
 	}
