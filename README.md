@@ -3,12 +3,20 @@
 A small terminal app for running Minecraft Java worlds as servers on your own
 computer, so you and your friends can join from anywhere.
 
+<p align="center">
+  <img src="docs/images/home.svg" width="640" alt="mcspawner's main screen. A world called Cozy Valley is running with 2 players, with the addresses to join it, a list of four worlds, and the available keys.">
+</p>
+
 - Create worlds, or import and export singleplayer ones
 - Start, stop and switch worlds, with a live console
 - Back up while people are playing, and restore
 - Change settings, manage the whitelist, and update Minecraft versions safely
 
 Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
+
+| Live console | World settings |
+|---|---|
+| <img src="docs/images/console.svg" alt="The console, showing players joining and chatting, and a command being run"> | <img src="docs/images/settings.svg" alt="Settings for a world, such as difficulty, whitelist, memory and Minecraft version"> |
 
 ## Get started
 
@@ -46,6 +54,12 @@ Set `MCSPAWNER_ROOT` to use another folder. `mcspawner help` lists commands for 
 go test ./...
 go build -o mcspawner .              # mcspawner.exe on Windows
 scripts/smoke.sh ./mcspawner         # runs a real server in a throwaway folder
+```
+
+After changing how a screen looks, redraw the pictures above:
+
+```sh
+MCSPAWNER_SCREENSHOTS=1 go test ./internal/tui -run TestScreenshots
 ```
 
 Next: several servers at once, and starting at sign-in.
