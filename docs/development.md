@@ -1,0 +1,31 @@
+# Development
+
+You need [Go](https://go.dev/dl/), plus Bash for the end-to-end test. On Windows, Git Bash works.
+
+## Build and test
+
+```sh
+go test ./...
+go build -o mcspawner .              # mcspawner.exe on Windows
+scripts/smoke.sh ./mcspawner         # runs a real server in a throwaway folder
+```
+
+The end-to-end test downloads Minecraft and Java, and running it accepts the
+[Minecraft EULA](https://aka.ms/MinecraftEULA). GitHub runs all of this on Windows, macOS and
+Linux after every push, and tests the installers too.
+
+To try a build without touching your real worlds, set `MCSPAWNER_ROOT` to an empty folder.
+
+## Redraw the README's pictures
+
+They're drawn from the real screens with made-up worlds. After changing how a screen looks, run
+this in Bash:
+
+```sh
+MCSPAWNER_SCREENSHOTS=1 go test ./internal/tui -run TestScreenshots
+```
+
+## Planned
+
+- Running several servers at once
+- Starting at sign-in

@@ -48,18 +48,4 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 
 Set `MCSPAWNER_ROOT` to use another folder. `mcspawner help` lists commands for scripts.
 
-## Development
-
-```sh
-go test ./...
-go build -o mcspawner .              # mcspawner.exe on Windows
-scripts/smoke.sh ./mcspawner         # runs a real server in a throwaway folder
-```
-
-After changing how a screen looks, redraw the pictures above:
-
-```sh
-MCSPAWNER_SCREENSHOTS=1 go test ./internal/tui -run TestScreenshots
-```
-
-Next: several servers at once, and starting at sign-in.
+Want to work on mcspawner itself? See [Development](docs/development.md).
