@@ -9,33 +9,37 @@ You need:
 
 You don't need to install Java or the Minecraft server. mcspawner downloads them.
 
-## 1. Build and install
+## 1. Install
 
-Run this in a terminal (PowerShell on Windows), with this project's address in place of
-`<repository URL>`:
+Open a terminal (PowerShell on Windows) and download the project:
 
 ```sh
-git clone <repository URL> mcspawner
+git clone https://github.com/bajablasta/mcspawner.git
 cd mcspawner
-go install .
 ```
 
-Then open a **new** terminal and run:
+The repository is private for now, so Git will ask you to sign in to a GitHub account that has
+access to it.
+
+Then run the installer. It builds the app, adds it to your PATH if needed, and checks that it runs.
+
+**Windows**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+**macOS and Linux**
+
+```sh
+./install.sh
+```
+
+Open a **new** terminal and start the app from anywhere:
 
 ```sh
 mcspawner
 ```
-
-<details>
-<summary><b>"mcspawner" isn't found</b></summary>
-
-Go puts programs in a `go/bin` folder inside your home folder, which has to be on your PATH.
-
-- **Windows:** the Go installer normally sets this up, so sign out and back in. Until
-  then, run `& "$HOME\go\bin\mcspawner.exe"`.
-- **macOS:** `echo 'export PATH="$HOME/go/bin:$PATH"' >> ~/.zshrc`, then open a new terminal.
-- **Linux:** `echo 'export PATH="$HOME/go/bin:$PATH"' >> ~/.profile`, then sign out and back in.
-</details>
 
 <details>
 <summary><b>Windows blocks the app</b></summary>
@@ -73,12 +77,8 @@ Next: [let people join from anywhere](playing-together.md).
 
 ## Update
 
-Stop the server and close the app first. In the `mcspawner` folder:
-
-```sh
-git pull
-go install .
-```
+Stop the server and close the app first. In the `mcspawner` folder, run `git pull`, then run the
+installer again.
 
 ## Uninstall
 
