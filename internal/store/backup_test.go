@@ -59,14 +59,11 @@ func TestImport(t *testing.T) {
 	write(t, filepath.Join(src, "region", "r.0.0.mca"), "chunks")
 	write(t, filepath.Join(src, "session.lock"), "x")
 
-	unlock, err := lockSave(src)
-	if err != nil {
-		t.Fatal(err)
-	}
+	closeWorld := openInMinecraft(t, src)
 	if s.Import(src, "W", "1.21", quiet) == nil {
 		t.Fatal("imported a world that is open elsewhere")
 	}
-	unlock()
+	closeWorld()
 	if err := s.Import(src, "W", "1.21", quiet); err != nil {
 		t.Fatal(err)
 	}

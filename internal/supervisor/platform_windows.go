@@ -1,14 +1,23 @@
 package supervisor
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
 
+	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
+
+	"mcspawner/internal/store"
 )
 
 var (
@@ -18,6 +27,39 @@ var (
 	procSetHandler    = kernel32.NewProc("SetConsoleCtrlHandler")
 	procMemoryInfo    = kernel32.NewProc("K32GetProcessMemoryInfo")
 )
+
+// pipeName differs per data folder, so a trial setup never meets the real one.
+func pipeName(s store.Store) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(s.Root)))
+	// This prefix never changes, so that two builds with different names still
+	// find each other instead of both managing the same worlds.
+	return `\\.\pipe\mc-server-manager-` + hex.EncodeToString(sum[:6])
+}
+
+func dial(s store.Store) (net.Conn, error) {
+	timeout := 500 * time.Millisecond
+	return winio.DialPipe(pipeName(s), &timeout)
+}
+
+func listen(s store.Store) (net.Listener, error) {
+	u, err := user.Current()
+	if err != nil {
+		return nil, err
+	}
+	l, err := winio.ListenPipe(pipeName(s), &winio.PipeConfig{
+		// Only this Windows account may connect.
+		SecurityDescriptor: "D:P(A;;GA;;;" + u.Uid + ")",
+	})
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return nil, errAlreadyServing
+	}
+	return l, err
+}
+
+// serverAttr gives the server a hidden console of its own.
+func serverAttr() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+}
 
 // startDetached launches this program in the background, free of the terminal.
 // Some terminals end everything they started when a tab closes, so it asks to
@@ -54,7 +96,7 @@ func Interrupt(pid int) error {
 	return err
 }
 
-func interruptViaHelper(pid int) error { return startDetached("interrupt", strconv.Itoa(pid)) }
+func (p *process) interrupt() error { return startDetached("interrupt", strconv.Itoa(p.pid)) }
 
 // process is a handle to a server, whether or not this supervisor started it.
 type process struct {

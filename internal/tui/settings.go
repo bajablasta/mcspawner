@@ -61,7 +61,7 @@ func (f form) server() []item {
 	memory := f.get(store.Memory, "")
 	return []item{
 		f.text("Max players", "1 to 1000", "max-players", "20"),
-		f.text("View distance", "3 to 32 chunks. Lower is easier on the PC and connection.", "view-distance", "10"),
+		f.text("View distance", "3 to 32 chunks. Lower is easier on the computer and connection.", "view-distance", "10"),
 		{label: "Whitelist", detail: onOff(on), run: func(m *model) tea.Cmd { m.whitelist(f, on); return nil }},
 		{label: "Memory", detail: gigabytes(memory), run: func(m *model) tea.Cmd {
 			var values []string
@@ -154,7 +154,7 @@ func (m *model) edit(f form, label, hint, key, value string) {
 	m.ask(label, hint, value, func(m *model, text string) tea.Cmd {
 		f.open(m)
 		if key == "online-mode" && text == "false" {
-			m.confirm("Turn off account checks?", "Anyone who can reach this PC could join using your name.", func(m *model, _ string) tea.Cmd {
+			m.confirm("Turn off account checks?", "Anyone who can reach this computer could join using your name.", func(m *model, _ string) tea.Cmd {
 				f.open(m)
 				f.set(m, key, text)
 				return nil
@@ -174,7 +174,7 @@ func (m *model) whitelist(f form, on bool) {
 		f.set(m, "white-list", "true")
 		return
 	}
-	m.confirm("Turn off the whitelist?", "Anyone with a Minecraft account who can reach this PC could join.", func(m *model, _ string) tea.Cmd {
+	m.confirm("Turn off the whitelist?", "Anyone with a Minecraft account who can reach this computer could join.", func(m *model, _ string) tea.Cmd {
 		f.open(m)
 		f.set(m, "white-list", "false")
 		return nil

@@ -11,14 +11,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"os/user"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
-
-	"github.com/Microsoft/go-winio"
-	"golang.org/x/sys/windows"
 
 	"mcspawner/internal/fetch"
 	"mcspawner/internal/store"
@@ -59,15 +54,8 @@ type supervisor struct {
 // Serve runs until the server is stopped and nobody has been connected for a
 // few seconds. It returns nil if another supervisor is already serving.
 func Serve(s store.Store) error {
-	u, err := user.Current()
-	if err != nil {
-		return err
-	}
-	l, err := winio.ListenPipe(pipeName(s), &winio.PipeConfig{
-		// Only this Windows account may connect.
-		SecurityDescriptor: "D:P(A;;GA;;;" + u.Uid + ")",
-	})
-	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+	l, err := listen(s)
+	if errors.Is(err, errAlreadyServing) {
 		return nil
 	}
 	if err != nil {
@@ -83,7 +71,7 @@ func Serve(s store.Store) error {
 		defer f.Close()
 		log.SetOutput(f)
 	}
-	log.Print("supervisor started")
+	log.Printf("supervisor started, pid %d", os.Getpid())
 	if err := s.Recover(); err != nil {
 		log.Printf("tidying up: %v", err)
 	}
@@ -285,7 +273,7 @@ func (sv *supervisor) stop() error {
 	if sv.stdin != nil {
 		_, err = io.WriteString(sv.stdin, "stop\n")
 	} else {
-		err = interruptViaHelper(sv.state.PID)
+		err = sv.proc.interrupt()
 	}
 	if err != nil {
 		return fmt.Errorf("couldn't ask the server to stop: %w", err)
@@ -347,7 +335,7 @@ func (sv *supervisor) run(ctx context.Context, w store.World) {
 		"-DbundlerRepoDir="+sv.store.VersionDir(w.Version), // share unpacked libraries between worlds
 		"-jar", files.Jar, "nogui")
 	cmd.Dir = sv.store.WorldDir(w.Name)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.SysProcAttr = serverAttr()
 	stdin, _ := cmd.StdinPipe()
 	stdout, _ := cmd.StdoutPipe()
 	cmd.Stderr = cmd.Stdout

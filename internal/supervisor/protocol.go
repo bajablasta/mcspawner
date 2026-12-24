@@ -3,13 +3,12 @@
 package supervisor
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"strings"
+	"errors"
 	"time"
-
-	"mcspawner/internal/store"
 )
+
+// errAlreadyServing means another supervisor looks after the same folder.
+var errAlreadyServing = errors.New("a supervisor is already running")
 
 // protocol changes whenever clients and supervisors of different builds would
 // misunderstand each other.
@@ -73,12 +72,4 @@ type Event struct {
 	Reply    int      `json:"reply,omitempty"` // answers Request.ID
 	Error    string   `json:"error,omitempty"`
 	Message  string   `json:"message,omitempty"`
-}
-
-// pipeName differs per data folder, so a trial setup never meets the real one.
-func pipeName(s store.Store) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(s.Root)))
-	// This prefix never changes, so that two builds with different names still
-	// find each other instead of both managing the same worlds.
-	return `\\.\pipe\mc-server-manager-` + hex.EncodeToString(sum[:6])
 }

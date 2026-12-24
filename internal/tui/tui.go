@@ -57,7 +57,7 @@ type model struct {
 	state    sup.State
 	worlds   []store.World
 	selected int
-	away     string // this PC's Tailscale address
+	away     string // this computer's Tailscale address
 	notice   string // short-lived problem or progress message
 	bad      bool
 	busy     bool
@@ -491,7 +491,7 @@ func players(n int) string {
 	return fmt.Sprintf("%d players", n)
 }
 
-// tailscaleIP finds this PC's address in the range Tailscale uses.
+// tailscaleIP finds this computer's address in the range Tailscale uses.
 func tailscaleIP() string {
 	_, cgnat, _ := net.ParseCIDR("100.64.0.0/10")
 	addrs, _ := net.InterfaceAddrs()

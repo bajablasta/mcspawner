@@ -3,10 +3,8 @@
 package fetch
 
 import (
-	"archive/zip"
 	"context"
 	"crypto/sha1"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -29,7 +27,7 @@ const manifestURL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.
 type Progress func(string)
 
 type Installed struct {
-	Java string // path to java.exe
+	Java string // path to the java program
 	Jar  string
 }
 
@@ -220,86 +218,6 @@ func Ensure(ctx context.Context, s store.Store, id string, report Progress) (Ins
 	}
 	java, err := ensureJava(ctx, s, major, report)
 	return Installed{Java: java, Jar: jar}, err
-}
-
-func ensureJava(ctx context.Context, s store.Store, major int, report Progress) (string, error) {
-	dir := s.JavaDir(major)
-	exe := filepath.Join(dir, "bin", "java.exe")
-	if exists(exe) {
-		return exe, nil
-	}
-	var assets []struct {
-		Binary struct {
-			Package struct{ Checksum, Link string }
-		}
-	}
-	u := fmt.Sprintf("https://api.adoptium.net/v3/assets/latest/%d/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse", major)
-	if err := getJSON(ctx, u, &assets); err != nil {
-		return "", err
-	}
-	if len(assets) == 0 {
-		return "", fmt.Errorf("Java %d isn't available for download", major)
-	}
-	pkg := assets[0].Binary.Package
-	archive := dir + ".zip"
-	if err := download(ctx, pkg.Link, archive, sha256.New(), pkg.Checksum, fmt.Sprintf("Downloading Java %d", major), report); err != nil {
-		return "", err
-	}
-	defer os.Remove(archive)
-	report(fmt.Sprintf("Unpacking Java %d", major))
-	tmp := dir + ".tmp"
-	if err := os.RemoveAll(tmp); err != nil {
-		return "", err
-	}
-	if err := unzip(archive, tmp); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, dir); err != nil {
-		return "", err
-	}
-	if !exists(exe) {
-		return "", errors.New("the Java download didn't contain java.exe")
-	}
-	return exe, nil
-}
-
-// unzip drops the archive's single top-level folder.
-func unzip(archive, dest string) error {
-	r, err := zip.OpenReader(archive)
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-	for _, f := range r.File {
-		_, rel, _ := strings.Cut(f.Name, "/")
-		if rel == "" || strings.HasSuffix(f.Name, "/") {
-			continue
-		}
-		if !filepath.IsLocal(rel) {
-			return fmt.Errorf("unsafe path in archive: %s", f.Name)
-		}
-		if err := extract(f, filepath.Join(dest, rel)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func extract(f *zip.File, path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	in, err := f.Open()
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	return errors.Join(err, out.Close())
 }
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }

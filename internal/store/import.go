@@ -10,8 +10,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/windows"
 )
 
 // Save is a singleplayer world that could be imported.
@@ -22,7 +20,7 @@ type Save struct {
 	Modified time.Time
 }
 
-func SavesDir() string { return filepath.Join(os.Getenv("APPDATA"), ".minecraft", "saves") }
+func SavesDir() string { return filepath.Join(minecraftDir(), "saves") }
 
 // Saves lists readable singleplayer worlds, most recently played first.
 func Saves() []Save {
@@ -101,8 +99,7 @@ func lockSave(dir string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	const flags = windows.LOCKFILE_EXCLUSIVE_LOCK | windows.LOCKFILE_FAIL_IMMEDIATELY
-	if err := windows.LockFileEx(windows.Handle(f.Fd()), flags, 0, ^uint32(0), ^uint32(0)>>1, &windows.Overlapped{}); err != nil {
+	if err := lockFile(f); err != nil {
 		f.Close()
 		return nil, errors.New("that world is open in Minecraft; save and quit to the title screen first")
 	}

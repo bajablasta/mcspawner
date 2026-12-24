@@ -39,7 +39,7 @@ func (s Store) Export(name, target string, owner Player, progress func(int), che
 		return fmt.Errorf("start %s once first, so that Minecraft creates the world", name)
 	}
 	if _, err := os.Stat(SavesDir()); err != nil {
-		return errors.New("couldn't find Minecraft's saves folder on this PC")
+		return errors.New("couldn't find Minecraft's saves folder on this computer")
 	}
 	dest := filepath.Join(SavesDir(), target)
 	taken := fmt.Errorf("you already have a singleplayer world called %q", target)

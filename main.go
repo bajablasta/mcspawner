@@ -1,4 +1,4 @@
-// mcspawner manages a Minecraft server on this PC.
+// mcspawner manages a Minecraft server on this computer.
 package main
 
 import (

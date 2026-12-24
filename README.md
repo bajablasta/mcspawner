@@ -1,42 +1,49 @@
 # mcspawner
 
-A small terminal app for running Minecraft Java worlds as a server on this PC.
+A small terminal app for running Minecraft Java worlds as servers on your own
+computer, so you and your friends can join from anywhere.
 
-```powershell
-go build -o mcspawner.exe .
-.\mcspawner.exe          # open the interface
-.\mcspawner.exe help     # commands for scripts
+- Create worlds, or import and export singleplayer ones
+- Start, stop and switch worlds, with a live console
+- Back up while people are playing, and restore
+- Change settings, manage the whitelist, and update Minecraft versions safely
+
+Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
+
+## Get started
+
+1. [Install mcspawner](docs/install.md)
+2. [Let yourself and friends join from anywhere](docs/playing-together.md)
+
+## Good to know
+
+- **Quitting doesn't stop the game.** A background process looks after the server. It
+  exits by itself once the server is stopped and the app is closed.
+- **The computer has to be on and awake** for anyone to play.
+- **Whitelist:** new worlds only let you in until you add others.
+- **Importing** copies a singleplayer world and never changes the original.
+- **Updating** backs up the world first. Once Minecraft has opened a world in a newer
+  version, that backup is the only way back.
+- **Backups** are zips, with the 10 newest kept per world. They're on the same drive as
+  your worlds, so copy important ones somewhere else too. Restoring also brings back
+  that backup's settings, whitelist and Minecraft version.
+- **Java** is downloaded for you and kept separate from any Java you have installed.
+  Downloads come from Mojang and Adoptium and are checked against published checksums.
+
+## Where things are
+
+| | Windows | macOS and Linux |
+|---|---|---|
+| Worlds, backups, downloads | `C:\MinecraftServer` | `~/MinecraftServer` |
+
+Set `MCSPAWNER_ROOT` to use another folder. `mcspawner help` lists commands for scripts.
+
+## Development
+
+```sh
+go test ./...
+go build -o mcspawner .              # mcspawner.exe on Windows
+scripts/smoke.sh ./mcspawner         # runs a real server in a throwaway folder
 ```
 
-- **Quitting doesn't stop the game.** A background supervisor owns the server and
-  exits by itself once the server is stopped and the interface is closed.
-- **Files** live in `C:\MinecraftServer`: `worlds\<name>`, plus shared downloads in
-  `versions` and `java`. Set `MCSPAWNER_ROOT` to use another folder for trials.
-- **Access:** new worlds use a whitelist containing only your account. To let a friend
-  in, use Settings > Whitelist.
-- **Downloads** come from Mojang and Adoptium and are checked against published checksums.
-
-## Worlds and backups
-
-- **Importing** copies a singleplayer world and never changes the original. It won't open
-  a world in an older Minecraft version than it was saved with.
-- **Switching** saves and stops the current world, backs it up, then starts the other one.
-- **Backups** are zips in `backups\<name>`, with the 10 newest kept per world. They work while
-  the world is running. Logs aren't included.
-- **Restoring** needs the world stopped, and backs up its current state first. It also brings
-  back that backup's settings, whitelist and Minecraft version.
-
-- **Exporting** copies a world to Singleplayer under a name that isn't taken. The copies
-  don't stay in sync.
-- **Updating** (settings > Minecraft version) needs the world stopped and backs it up first.
-  Once Minecraft has opened the world in the newer version, that backup is the only way back.
-
-## Settings
-
-Changes to a running world apply after a restart. `Default game mode` only affects players
-who haven't joined that world before.
-
-## Status
-
-Done: supervisor, console, worlds, backups, export, settings and version updates.
-Next: start at login, with an optional default world.
+Next: several servers at once, and starting at sign-in.

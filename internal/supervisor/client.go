@@ -8,8 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Microsoft/go-winio"
-
 	"mcspawner/internal/store"
 )
 
@@ -23,15 +21,13 @@ type Client struct {
 
 // Connect starts the supervisor if it isn't running yet.
 func Connect(s store.Store) (*Client, error) {
-	name := pipeName(s)
-	short := 500 * time.Millisecond
-	conn, err := winio.DialPipe(name, &short)
+	conn, err := dial(s)
 	if err != nil {
 		if err := startDetached("supervisor"); err != nil {
 			return nil, err
 		}
 		for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-			if conn, err = winio.DialPipe(name, &short); err == nil {
+			if conn, err = dial(s); err == nil {
 				break
 			}
 		}

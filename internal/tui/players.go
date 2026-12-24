@@ -24,7 +24,7 @@ func (m *model) players(name string) {
 	items := []item{
 		{label: "Only allow listed players", detail: onOff(on), run: func(m *model) tea.Cmd { m.whitelist(f, on); return nil }},
 		{label: "Add a player", run: func(m *model) tea.Cmd {
-			m.ask("Minecraft username to allow", "They can join "+name+" once they can reach this PC.", "", func(m *model, player string) tea.Cmd {
+			m.ask("Minecraft username to allow", "They can join "+name+" once they can reach this computer.", "", func(m *model, player string) tea.Cmd {
 				m.players(name)
 				if player != "" {
 					m.say("Looking up "+player, false)
@@ -62,7 +62,7 @@ func (m *model) players(name string) {
 	}
 	m.pick("Whitelist for "+name, items)
 	if !on {
-		m.list.note = "The whitelist is off, so anyone who can reach this PC can join."
+		m.list.note = "The whitelist is off, so anyone who can reach this computer can join."
 	}
 	m.list.back = func(m *model) { m.settings(name) }
 	m.list.reload = f.open

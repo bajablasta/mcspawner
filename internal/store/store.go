@@ -23,10 +23,7 @@ const App = "mcspawner"
 // whatever the app is called.
 const worldInfo = "mcsm.json"
 
-const (
-	DefaultRoot     = `C:\MinecraftServer`
-	DefaultMemoryMB = 4096
-)
+const DefaultMemoryMB = 4096
 
 // Store is rooted at one folder holding worlds, server versions and Java.
 type Store struct{ Root string }
@@ -36,7 +33,7 @@ func Open() Store {
 	if r := os.Getenv(strings.ToUpper(App) + "_ROOT"); r != "" {
 		return Store{Root: filepath.Clean(r)}
 	}
-	return Store{Root: DefaultRoot}
+	return Store{Root: defaultRoot()}
 }
 
 type Player struct {
@@ -122,19 +119,14 @@ func (s Store) World(name string) (World, error) {
 	if err := ValidName(name); err != nil {
 		return w, fmt.Errorf("invalid world name %q: %w", name, err)
 	}
+	if real := s.findWorld(name); real != "" {
+		name = real
+	}
 	if err := ReadJSON(s.worldFile(name), &w); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return w, fmt.Errorf("no world called %q", name)
 		}
 		return w, err
-	}
-	// Windows ignores case, so report the name as it is on disk.
-	if entries, err := os.ReadDir(s.WorldsDir()); err == nil {
-		for _, e := range entries {
-			if strings.EqualFold(e.Name(), name) {
-				name = e.Name()
-			}
-		}
 	}
 	w.Name = name
 	if w.MemoryMB <= 0 {
@@ -143,13 +135,25 @@ func (s Store) World(name string) (World, error) {
 	return w, nil
 }
 
+// findWorld returns the name as it is on disk, ignoring case on every system
+// so that worlds and backups can move between them.
+func (s Store) findWorld(name string) string {
+	entries, _ := os.ReadDir(s.WorldsDir())
+	for _, e := range entries {
+		if strings.EqualFold(e.Name(), name) {
+			return e.Name()
+		}
+	}
+	return ""
+}
+
 // checkFree reports whether a new world can use this name.
 func (s Store) checkFree(name string) error {
 	if err := ValidName(name); err != nil {
 		return err
 	}
-	if _, err := os.Stat(s.WorldDir(name)); err == nil {
-		return fmt.Errorf("a world called %q already exists", name)
+	if taken := s.findWorld(name); taken != "" {
+		return fmt.Errorf("a world called %q already exists", taken)
 	}
 	return nil
 }

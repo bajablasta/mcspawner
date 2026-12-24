@@ -42,7 +42,8 @@ func TestSetKeepsOtherLines(t *testing.T) {
 
 func TestExport(t *testing.T) {
 	appdata := t.TempDir()
-	t.Setenv("APPDATA", appdata)
+	t.Setenv("APPDATA", appdata) // Windows
+	t.Setenv("HOME", appdata)    // macOS and Linux
 	os.MkdirAll(SavesDir(), 0o755)
 	s := Store{Root: t.TempDir()}
 	s.CreateWorld("W", "1.21")
@@ -74,7 +75,7 @@ func TestExport(t *testing.T) {
 	if n := s.ExportName("W"); n != "W server" {
 		t.Fatal(n)
 	}
-	if e, _ := os.ReadDir(filepath.Join(appdata, ".minecraft")); len(e) != 1 {
+	if e, _ := os.ReadDir(filepath.Dir(SavesDir())); len(e) != 1 {
 		t.Fatal("left temporary files behind")
 	}
 }
