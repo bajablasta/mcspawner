@@ -36,7 +36,8 @@ func splitProperty(line string) (key, value string, ok bool) {
 		return "", "", false
 	}
 	k, v, ok := strings.Cut(line, "=")
-	return strings.TrimSpace(k), unescape(strings.TrimSpace(v)), ok
+	k = strings.TrimSpace(k)
+	return k, modern(k, unescape(strings.TrimSpace(v))), ok
 }
 
 // Settings lists everything in a world's server.properties, sorted by name.
@@ -102,19 +103,20 @@ func (s Store) Set(name, key, value string) error {
 	} else {
 		lines[at] = line
 	}
-	tmp := s.propsFile(w.Name) + ".tmp"
-	if err := os.WriteFile(tmp, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.propsFile(w.Name))
+	return s.writeProps(w.Name, strings.Join(lines, "\n")+"\n")
 }
 
 // common settings can be set before the server has written its full file.
 var common = []string{"difficulty", "gamemode", "max-players", "view-distance", "white-list", "enforce-whitelist", "server-port", "server-ip", "motd", "online-mode"}
 
 var choices = map[string][]string{
-	"difficulty": {"peaceful", "easy", "normal", "hard"},
-	"gamemode":   {"survival", "creative", "adventure", "spectator"},
+	"difficulty":                difficulties,
+	"gamemode":                  gameModes,
+	"level-type":                {"minecraft:normal", "minecraft:flat", "minecraft:large_biomes", "minecraft:amplified", "minecraft:single_biome_surface"},
+	"op-permission-level":       {"0", "1", "2", "3", "4"},
+	"function-permission-level": {"1", "2", "3", "4"},
+	"region-file-compression":   {"deflate", "lz4", "none"},
+	"text-filtering-version":    {"0", "1"},
 }
 
 var ranges = map[string][2]int{
@@ -153,7 +155,8 @@ func check(key, value, current string) error {
 	if strings.ContainsFunc(value, unicode.IsControl) {
 		return errors.New("that contains characters a setting can't hold")
 	}
-	if c := Choices(key, current); c != nil && !slices.Contains(c, value) {
+	// Data packs can add world types of their own.
+	if c := Choices(key, current); c != nil && key != "level-type" && !slices.Contains(c, value) {
 		return fmt.Errorf("%s must be one of: %s", key, strings.Join(c, ", "))
 	}
 	n, err := strconv.Atoi(value)

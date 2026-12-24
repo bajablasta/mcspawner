@@ -77,8 +77,8 @@ Next: [let people join from anywhere](playing-together.md).
 
 ## Update
 
-Stop the server and close the app first. In the `mcspawner` folder, run `git pull`, then run the
-installer again.
+In the `mcspawner` folder, run `git pull`, then run the installer again. You can leave the server
+running. Close and reopen the app to use the new version.
 
 ## Uninstall
 

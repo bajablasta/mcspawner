@@ -151,12 +151,15 @@ func (m *model) worldForm(name string, open func(*model)) form {
 }
 
 func (m *model) choose(f form, title, key, current string, values []string, show func(string) string) {
+	if current != "" && !slices.Contains(values, current) {
+		values = append([]string{current}, values...) // such as a data pack's own world type
+	}
 	var items []item
 	at := 0
 	for i, v := range values {
-		detail := ""
+		detail := meaning(key, v)
 		if v == current {
-			at, detail = i, "current"
+			at, detail = i, strings.TrimPrefix(detail+" · current", " · ")
 		}
 		items = append(items, item{label: show(v), detail: detail, run: func(m *model) tea.Cmd {
 			f.open(m)
@@ -167,6 +170,17 @@ func (m *model) choose(f form, title, key, current string, values []string, show
 	m.pick(title, items)
 	m.list.selected = at
 	m.list.back = f.open
+	if key == "level-type" {
+		m.list.note = "This only affects a world that hasn't been started yet."
+	}
+}
+
+// meaning explains values that are only numbers.
+func meaning(key, value string) string {
+	if key != "op-permission-level" && key != "function-permission-level" {
+		return ""
+	}
+	return map[string]string{"0": "nothing extra", "1": "build near spawn", "2": "cheats", "3": "kick and ban", "4": "everything"}[value]
 }
 
 // edit asks for a value, then returns to the list it came from.

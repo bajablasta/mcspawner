@@ -50,6 +50,15 @@ jobs:
           test "$(cat ~/.zshrc ~/.bashrc ~/.bash_profile ~/.profile 2>/dev/null | grep -c 'Added by the mcspawner')" = 1
           cd /
           ${{ matrix.shell }} -${{ runner.os == 'macOS' && 'l' || '' }}ic 'command -v mcspawner && mcspawner help'
+      - name: A version that doesn't run leaves the old one alone
+        env:
+          SHELL: /bin/${{ matrix.shell }}
+          GOBIN: /tmp/new bin
+        run: |
+          printf 'package main\n\nimport "os"\n\nfunc init() { os.Exit(3) }\n' > broken.go
+          if ./install.sh; then exit 1; fi
+          "/tmp/new bin/mcspawner" help
+          test "$(ls '/tmp/new bin')" = mcspawner
 
   install-windows:
     runs-on: windows-latest
@@ -76,4 +85,27 @@ jobs:
           $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User')
           Set-Location C:\
           mcspawner help
+          exit $LASTEXITCODE
+      - name: Update while it's open, then try a version that doesn't run
+        shell: powershell
+        env:
+          GOBIN: C:\new bin
+          MCSPAWNER_ROOT: C:\trial
+        run: |
+          $app = 'C:\new bin\mcspawner.exe'
+          $open = Start-Process $app supervisor -PassThru -WindowStyle Hidden
+          Start-Sleep 1
+          $before = (Get-Item $app).LastWriteTime
+          powershell -ExecutionPolicy Bypass -File install.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'the update failed' }
+          if ((Get-Item $app).LastWriteTime -le $before) { throw 'nothing was installed' }
+          if ($open.HasExited) { throw 'the open copy was closed' }
+
+          $before = (Get-Item $app).LastWriteTime
+          Set-Content broken.go "package main`n`nimport `"os`"`n`nfunc init() { os.Exit(3) }"
+          powershell -ExecutionPolicy Bypass -File install.ps1
+          if ($LASTEXITCODE -eq 0) { throw 'a broken version was installed' }
+          if ((Get-Item $app).LastWriteTime -ne $before) { throw 'the working copy was replaced' }
+          if (Test-Path 'C:\new bin\mcspawner.new.exe') { throw 'the broken version was left behind' }
+          & $app help
           exit $LASTEXITCODE

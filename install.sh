@@ -9,15 +9,24 @@ if ! command -v go >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "Building mcspawner..."
-go install .
-
 bin=$(go env GOBIN)
 if [ -z "$bin" ]; then
   gopath=$(go env GOPATH)
   bin=${gopath%%:*}/bin
 fi
-"$bin/mcspawner" help >/dev/null
+
+# Swap the new build in only once it has run, so that a bad one can't replace a
+# copy that works.
+echo "Building mcspawner..."
+mkdir -p "$bin"
+new=$bin/mcspawner.new
+trap 'rm -f "$new"' EXIT
+go build -o "$new" .
+if ! "$new" help >/dev/null; then
+  echo "The new version doesn't run on this computer, so nothing was changed." >&2
+  exit 1
+fi
+mv -f "$new" "$bin/mcspawner"
 echo "Installed to $bin/mcspawner"
 
 case ":$PATH:" in

@@ -209,6 +209,11 @@ func (s Store) Prepare(name string, c Config) error {
 	if err := os.WriteFile(filepath.Join(dir, "eula.txt"), []byte("eula=true\n"), 0o644); err != nil {
 		return err
 	}
+	if w, err := s.World(name); err != nil {
+		return err
+	} else if err := s.spell(w); err != nil {
+		return err
+	}
 	if c.Owner.UUID == "" {
 		return nil
 	}

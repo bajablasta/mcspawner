@@ -8,24 +8,44 @@ if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
     exit 1
 }
 
+$bin = go env GOBIN
+if (-not $bin) { $bin = Join-Path ((go env GOPATH) -split ';')[0] 'bin' }
+New-Item -ItemType Directory -Force $bin | Out-Null
+$app = Join-Path $bin 'mcspawner.exe'
+$new = Join-Path $bin 'mcspawner.new.exe'
+
 Write-Host 'Building mcspawner...'
-go install .
+go build -o $new .
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "It couldn't be installed. If mcspawner is open, stop the server, close the app, wait 10 seconds and try again."
+    Write-Host "It couldn't be built, so nothing was changed."
     exit 1
 }
 
-$bin = go env GOBIN
-if (-not $bin) { $bin = Join-Path ((go env GOPATH) -split ';')[0] 'bin' }
-$app = Join-Path $bin 'mcspawner.exe'
+# Swap the new build in only once it has run, so that one Windows blocks can't
+# replace a copy that works.
 try {
-    & $app help | Out-Null
+    & $new help | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "it exited with code $LASTEXITCODE" }
 } catch {
-    Write-Host "Installed to $app, but Windows wouldn't run it: $_"
+    Remove-Item $new -ErrorAction SilentlyContinue
+    Write-Host "Windows wouldn't run the new version, so nothing was changed: $_"
     Write-Host 'See "Windows blocks the app" in docs/install.md.'
     exit 1
 }
+
+# A program that's running can be renamed but not replaced. Its old file goes
+# the next time this runs.
+Get-ChildItem $bin | Where-Object { $_.Name -like 'mcspawner.old-*.exe' -or $_.Name -eq 'mcspawner.exe~' } |
+    Remove-Item -ErrorAction SilentlyContinue
+$old = Join-Path $bin "mcspawner.old-$(Get-Date -Format yyyyMMddHHmmss).exe"
+if (Test-Path $app) { Move-Item $app $old }
+try {
+    Move-Item $new $app
+} catch {
+    if (Test-Path $old) { Move-Item $old $app }
+    throw
+}
+Remove-Item $old -ErrorAction SilentlyContinue
 Write-Host "Installed to $app"
 
 function Test-OnPath([string]$list) {
