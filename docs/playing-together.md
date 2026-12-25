@@ -24,11 +24,27 @@ the **same Tailscale account** every time.
   sudo tailscale up
   ```
 
-Restart mcspawner and start a world. Under **Join away** you'll see an address starting with
-`100.`. On your other device, use the same Minecraft version, choose
-**Multiplayer > Add Server** and enter that address.
+**Turn on MagicDNS (recommended).** It gives your computer a name to join with, which is easier to
+remember than a number. Networks created since October 2022 already have it on. To check, open the
+[DNS page](https://console.tailscale.com/admin/dns) and choose **Enable MagicDNS** if it's offered.
 
-Each world has its own address, which stays the same. If it ends in a number like `:25566`,
+Restart mcspawner and start a world. **Join away** shows how to reach it from your other devices:
+
+```
+Join away with Tailscale:
+  my-pc.tail1234.ts.net
+  100.64.123.123
+```
+
+Either one works. The first is the MagicDNS name, and the second is the plain address. If you only see
+the number, MagicDNS is off or the name couldn't be looked up, and the number works just as well.
+If it says **needs Tailscale**, Tailscale isn't connected on this computer. Connect it, then restart
+mcspawner.
+
+On your other device, use the same Minecraft version, choose **Multiplayer > Add Server** and enter
+the name or the number.
+
+Each world has its own address. The name only changes if you rename the computer in Tailscale. If it ends in a number like `:25566`,
 that's part of it. Add every world you play on to Minecraft's server list once.
 
 **So it doesn't stop working in a few months:** Tailscale normally makes each device sign in
@@ -64,8 +80,10 @@ Each world has its own whitelist, so repeat this for every world they should hav
 
 ### 3. Send them the details
 
-- The world's **Join away** address, including the `:` and number at the end if it has one
-- The Minecraft version next to **Play with**
+- The world's **Join away** name or number, including the `:` and digits at the end if it has them.
+  They need the whole name, ending in `.ts.net`, and MagicDNS on in their own Tailscale account. If
+  the name doesn't work for them, send the number.
+- The world's Minecraft version, shown next to its name in the **Worlds** list
 
 They add the address under **Multiplayer > Add Server**, like you did.
 
@@ -118,8 +136,9 @@ server.
 | What they see | What to check |
 |---|---|
 | "You are not whitelisted" | Add them to **this** world's whitelist, and check the spelling of their username |
-| "Outdated client" or "Outdated server" | Their game has to use the version next to **Play with** |
+| "Outdated client" or "Outdated server" | Their game has to use the world's version, shown in the **Worlds** list |
 | "Connection timed out" or "refused" | Is the world running, the computer awake, and Tailscale connected on both ends? Did they accept your invite? |
+| "Unknown host" | They're using the MagicDNS name, but MagicDNS is off or Tailscale isn't connected on their device. Try the number instead |
 | It works on the server's computer but nowhere else | The firewall, see below |
 
 **Firewall**

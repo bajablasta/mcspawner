@@ -65,8 +65,9 @@ type model struct {
 	separate int                  // and the one to give worlds their own ports
 	worlds   []store.World
 	selected int
-	away     string // this computer's Tailscale address
-	notice   string // short-lived problem or progress message
+	away     away
+	findName tea.Cmd // fills in the rest of away
+	notice   string  // short-lived problem or progress message
 	bad      bool
 	busy     bool
 	width    int
@@ -98,7 +99,12 @@ func Run(s store.Store) error {
 	if err != nil {
 		return err
 	}
-	m := &model{store: s, cfg: cfg, input: textinput.New(), view: viewport.New(), away: tailscaleIP(), width: 60, height: 24}
+	m := &model{store: s, cfg: cfg, input: textinput.New(), view: viewport.New(), width: 60, height: 24}
+	ips := tailscaleIPs()
+	if len(ips) > 0 {
+		m.away.ip = ips[0]
+	}
+	m.findName = findName(net.DefaultResolver, ips)
 	m.view.SoftWrap = true
 	m.input.Prompt = "› "
 	m.loadWorlds(cfg.ActiveWorld)
@@ -110,7 +116,9 @@ func Run(s store.Store) error {
 	return err
 }
 
-func (m *model) Init() tea.Cmd { return tea.Batch(m.connect, loadCatalog, tick(), m.input.Focus()) }
+func (m *model) Init() tea.Cmd {
+	return tea.Batch(m.connect, loadCatalog, m.findName, tick(), m.input.Focus())
+}
 
 // loadCatalog fails quietly: the note is only a courtesy.
 func loadCatalog() tea.Msg {
@@ -297,6 +305,8 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.busy = false
 		m.say("", false)
 		msg.open(m)
+	case awayMsg:
+		m.away = msg.away
 	case catalogMsg:
 		if len(msg.catalog) > 0 {
 			m.catalog = msg.catalog
@@ -597,16 +607,4 @@ func players(n int) string {
 		return "1 player"
 	}
 	return fmt.Sprintf("%d players", n)
-}
-
-// tailscaleIP finds this computer's address in the range Tailscale uses.
-func tailscaleIP() string {
-	_, cgnat, _ := net.ParseCIDR("100.64.0.0/10")
-	addrs, _ := net.InterfaceAddrs()
-	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok && cgnat.Contains(n.IP) {
-			return n.IP.String()
-		}
-	}
-	return ""
 }

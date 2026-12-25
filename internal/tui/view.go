@@ -122,22 +122,16 @@ func (m *model) homeView() string {
 	st := m.state(m.current())
 	if len(m.worlds) > 0 {
 		// Shown while it's stopped too, since a world's address never changes.
-		port, version := st.Port, st.Version
+		port := st.Port
 		if port == 0 {
 			port = m.worlds[m.selected].Port // never read files here: drawing happens all the time
-		}
-		if version == "" {
-			version = m.worlds[m.selected].Version
 		}
 		suffix := ""
 		if port != store.FirstPort && port != 0 {
 			suffix = fmt.Sprintf(":%d", port)
 		}
-		b.WriteString(dim.Render("Join here  ") + accent.Render("localhost"+suffix) + "\n")
-		if m.away != "" {
-			b.WriteString(dim.Render("Join away  ") + accent.Render(m.away+suffix) + "\n")
-		}
-		b.WriteString(dim.Render("Play with  ") + "Minecraft " + version + "\n")
+		b.WriteString(dim.Render("Join here: ") + accent.Render("localhost"+suffix) + "\n\n")
+		b.WriteString(m.awayLines(suffix))
 		if st.Reattached {
 			b.WriteString("\n" + dim.Render(m.wrap("Reconnected to a server that was already running. Restart it to use the console.")) + "\n")
 		}

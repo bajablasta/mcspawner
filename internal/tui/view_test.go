@@ -21,7 +21,7 @@ import (
 )
 
 func phone(t *testing.T) *model {
-	m := &model{store: store.Store{Root: t.TempDir()}, input: textinput.New(), view: viewport.New(), away: "100.64.123.123"}
+	m := &model{store: store.Store{Root: t.TempDir()}, input: textinput.New(), view: viewport.New(), away: away{ip: "100.64.123.123"}}
 	m.view.SoftWrap = true
 	m.worlds = []store.World{{Name: "Shaolin", Version: "26.4.1"}, {Name: "A really quite long world name", Version: "26.4-snapshot-6"}}
 	m.event(sup.Event{Protocol: 1})

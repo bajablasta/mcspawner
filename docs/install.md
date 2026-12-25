@@ -58,7 +58,7 @@ operator. You're never asked for a password.
 
 1. Press `n` to create a world or import a singleplayer one.
 2. Press `s` to start it. The first start downloads what it needs.
-3. In Minecraft, pick the version shown next to **Play with**, then choose
+3. In Minecraft, pick the version shown next to your world's name, then choose
    **Multiplayer > Add Server** and enter `localhost`.
 
 If your system asks whether Java may accept incoming connections, allow it. Playing on the
