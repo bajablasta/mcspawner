@@ -18,7 +18,8 @@ const saveTimeout = 60 * time.Second
 
 func isJob(op string) bool {
 	switch op {
-	case "create", "backup", "restore", "import", "export", "update", "allow", "disallow", "delete", "undelete":
+	case "create", "backup", "restore", "import", "export", "update", "allow", "disallow", "delete", "undelete",
+		"create-fabric", "create-pack", "add-mod", "add-pack", "remove-mod", "mod-on", "mod-off":
 		return true
 	}
 	return false
@@ -46,8 +47,18 @@ func (sv *supervisor) job(r Request) (string, error) {
 		return sv.allow(r.World, r.Value, r.Op == "allow")
 	case "export":
 		return sv.export(r.World, r.Target)
-	case "create":
+	case "add-mod":
+		return sv.addMod(r.World, r.Value, r.Version)
+	case "add-pack":
+		return sv.addPack(r.World, r.Value, r.Version)
+	case "remove-mod":
+		return sv.removeMod(r.World, r.Value)
+	case "mod-on", "mod-off":
+		return sv.turnMod(r.World, r.Value, r.Op == "mod-on")
+	case "create", "create-fabric":
 		return "Created " + r.World, sv.create(r)
+	case "create-pack":
+		return sv.createPack(r)
 	case "import":
 		return "Imported " + r.World, sv.importWorld(r)
 	}
@@ -204,6 +215,9 @@ func (sv *supervisor) export(name, target string) (msg string, err error) {
 			return err
 		}
 		msg = fmt.Sprintf("Exported to Singleplayer as %s. Play it in %s.", target, w.Version)
+		if w.Fabric != "" {
+			msg = fmt.Sprintf("Exported to Singleplayer as %s. Only open it in %s with Fabric and the same mods.", target, w.Version)
+		}
 		return sv.store.Export(w.Name, target, cfg.Owner, progress, check)
 	})
 	return msg, err
@@ -219,6 +233,9 @@ func (sv *supervisor) update(name, version string) error {
 	defer s.end()
 	if w.Version == version {
 		return fmt.Errorf("%s is already on %s", w.Name, version)
+	}
+	if w.Fabric != "" {
+		return errors.New("changing the Minecraft version of a Fabric world isn't possible yet, since its mods have to match")
 	}
 	ctx := context.Background()
 	// What the world was really saved with counts, not what it's set to.
@@ -373,7 +390,13 @@ func (sv *supervisor) create(r Request) error {
 	if err := fetch.CheckVersion(context.Background(), r.Version); err != nil {
 		return err
 	}
-	return sv.store.CreateWorldWith(store.World{Name: r.World, Version: r.Version, MemoryMB: r.MemoryMB}, r.Props)
+	w := store.World{Name: r.World, Version: r.Version, MemoryMB: r.MemoryMB}
+	if r.Op == "create-fabric" { // not a field, which an older supervisor would ignore
+		if w.Fabric, err = fetch.LatestFabric(context.Background(), r.Version); err != nil {
+			return err
+		}
+	}
+	return sv.store.CreateWorldWith(w, r.Props)
 }
 
 func (sv *supervisor) importWorld(r Request) error {

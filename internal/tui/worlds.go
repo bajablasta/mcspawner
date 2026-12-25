@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ type item struct {
 	label, detail string
 	run           func(m *model) tea.Cmd
 	heading       string // starts a new section above this row
+	about         string // shown under the rows while this one is selected
 }
 
 type list struct {
@@ -109,8 +111,37 @@ func (m *model) pickView() string {
 			extra += 2
 		}
 	}
-	rows := max(3, m.height-10-extra) // scroll when the list is taller than the screen
-	first := max(0, min(l.selected-rows/2, len(l.items)-rows))
+	note, about := "", 0
+	if len(l.items) > 0 && slices.ContainsFunc(l.items, func(it item) bool { return it.about != "" }) {
+		// Always as tall, so that the keys below don't jump around.
+		lines := append(strings.Split(m.wrap(l.items[l.selected].about), "\n"), "", "")
+		if len(lines) > 4 {
+			lines[1] = ansi.Truncate(lines[1], m.inner()-1, "") + "…"
+		}
+		note, about = strings.Join(lines[:2], "\n"), 3
+	}
+	if l.note != "" {
+		if note != "" {
+			note += "\n"
+		}
+		note += m.wrap(l.note)
+	}
+	// Scroll when the list is taller than the screen. Only headings that show
+	// take up space.
+	room := m.height - 10 - about
+	rows, first := 0, 0
+	for rows = max(3, room); ; rows-- {
+		first = max(0, min(l.selected-rows/2, len(l.items)-rows))
+		tall := rows
+		for _, it := range l.items[first:min(len(l.items), first+rows)] {
+			if it.heading != "" {
+				tall += 2
+			}
+		}
+		if rows <= 3 || tall <= room {
+			break
+		}
+	}
 	var b strings.Builder
 	b.WriteString(m.header() + "\n" + bold.Render(l.title) + "\n")
 	for i := first; i < min(len(l.items), first+rows); i++ {
@@ -130,8 +161,8 @@ func (m *model) pickView() string {
 		}
 		b.WriteString("  " + dim.Render(it.detail) + "\n")
 	}
-	if l.note != "" {
-		b.WriteString("\n" + dim.Render(m.wrap(l.note)) + "\n")
+	if note != "" {
+		b.WriteString("\n" + dim.Render(note) + "\n")
 	}
 	if n := m.noticeLine(); n != "" {
 		b.WriteString("\n" + n + "\n")
@@ -153,7 +184,10 @@ func (m *model) pickView() string {
 func (m *model) addWorld() { m.addWorldFrom(store.Saves()) }
 
 func (m *model) addWorldFrom(saves []store.Save) {
-	items := []item{{label: "Create a new world", run: func(m *model) tea.Cmd { m.newWorld(); return nil }}}
+	items := []item{
+		{label: "Create a new world", run: func(m *model) tea.Cmd { m.newWorld(); return nil }},
+		{label: "Create one from a modpack", run: func(m *model) tea.Cmd { m.askPacks("", ""); return nil }},
+	}
 	name, wide, when := 0, 0, 0
 	for _, v := range saves {
 		name, wide = max(name, lipgloss.Width(v.Name)), max(wide, len(v.Info.Version))
@@ -265,7 +299,7 @@ func (m *model) backups() {
 		when := shortTime(b.Time)
 		detail := sup.Size(b.Size)
 		if b.Kind != store.Manual {
-			detail += " · " + map[string]string{store.BeforeSwitch: "on switch", store.BeforeRestore: "pre-restore", store.BeforeUpdate: "pre-update", store.BeforeDelete: "on delete"}[b.Kind]
+			detail += " · " + map[string]string{store.BeforeSwitch: "on switch", store.BeforeRestore: "pre-restore", store.BeforeUpdate: "pre-update", store.BeforeMods: "pre-mods", store.BeforeDelete: "on delete"}[b.Kind]
 		}
 		items = append(items, item{label: when, detail: strings.TrimSuffix(detail, " · "), run: func(m *model) tea.Cmd {
 			m.confirmRestore(name, b.File, when)

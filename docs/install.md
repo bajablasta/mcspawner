@@ -62,7 +62,9 @@ operator. You're never asked for a password.
    **Multiplayer > Add Server** and enter `localhost`.
 
 If your system asks whether Java may accept incoming connections, allow it. Playing on the
-same computer works either way, but other devices need it.
+same computer works either way, but other devices need it. On Windows, the question appears on this
+computer's screen and can come up again for worlds on other Minecraft versions. If you missed it,
+see [Windows Firewall](playing-together.md#windows-firewall).
 
 ## 3. Keep the computer awake
 

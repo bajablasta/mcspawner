@@ -27,6 +27,9 @@ const worldInfo = "mcsm.json"
 
 const DefaultMemoryMB = 4096
 
+// PackMemoryMB is what a world made from a modpack starts with instead.
+const PackMemoryMB = 6144
+
 // Store is rooted at one folder holding worlds, server versions and Java.
 type Store struct{ Root string }
 
@@ -58,6 +61,7 @@ type World struct {
 	Name     string `json:"name"`
 	Version  string `json:"version"`
 	MemoryMB int    `json:"memoryMB"`
+	Fabric   string `json:"-"` // Fabric's version, or empty for vanilla; see MarshalJSON
 	// These are only filled in by Worlds. LastPlayed is zero before the first start.
 	LastPlayed time.Time `json:"-"`
 	Port       int       `json:"-"`

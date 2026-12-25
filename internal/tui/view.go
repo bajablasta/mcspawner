@@ -99,6 +99,9 @@ func (m *model) header() string {
 	gap := max(2, m.inner()-lipgloss.Width(name)-lipgloss.Width(right))
 	parts := []string{}
 	if version != "" {
+		if len(m.worlds) > 0 && m.worlds[m.selected].Fabric != "" {
+			version += " Fabric"
+		}
 		parts = append(parts, version)
 	}
 	switch st.Phase {
@@ -161,7 +164,11 @@ func (m *model) homeView() string {
 		}
 	}
 	if len(m.worlds) > 0 {
-		keys = append(keys, "c", "console", "b", "backups", "e", "settings", "x", "export")
+		keys = append(keys, "c", "console")
+		if m.worlds[m.selected].Fabric != "" {
+			keys = append(keys, "m", "mods")
+		}
+		keys = append(keys, "b", "backups", "e", "settings", "x", "export")
 	}
 	keys = append(keys, "n", "add world", "?", "more", "q", "quit")
 	b.WriteString(m.keys(keys...))

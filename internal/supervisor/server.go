@@ -216,6 +216,10 @@ func (s *server) run(ctx context.Context, w store.World, port string) {
 	defer loaded()
 
 	files, err := fetch.Ensure(ctx, sv.store, w.Version, s.detail)
+	var args []string
+	if err == nil {
+		args, err = sv.launchArgs(ctx, w, files.Jar, s.detail)
+	}
 	if err == nil {
 		if c, dialErr := net.DialTimeout("tcp", "127.0.0.1:"+port, 300*time.Millisecond); dialErr == nil {
 			c.Close()
@@ -236,11 +240,7 @@ func (s *server) run(ctx context.Context, w store.World, port string) {
 		sv.mu.Unlock()
 		return
 	}
-	cmd := exec.Command(files.Java,
-		fmt.Sprintf("-Xmx%dM", w.MemoryMB),
-		"-Dfile.encoding=UTF-8", "-Dstdin.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
-		"-DbundlerRepoDir="+sv.store.VersionDir(w.Version), // share unpacked libraries between worlds
-		"-jar", files.Jar, "nogui")
+	cmd := exec.Command(files.Java, args...)
 	cmd.Dir = sv.store.WorldDir(w.Name)
 	cmd.SysProcAttr = serverAttr()
 	stdin, _ := cmd.StdinPipe()
@@ -294,6 +294,9 @@ func (s *server) run(ctx context.Context, w store.World, port string) {
 	defer sv.mu.Unlock()
 	if waitErr != nil && !s.expected {
 		waitErr = fmt.Errorf("the server stopped unexpectedly (%v)", waitErr)
+		if why := modProblem(s.lines); w.Fabric != "" && why != "" {
+			waitErr = errors.New(why)
+		}
 	}
 	s.finish(waitErr)
 }

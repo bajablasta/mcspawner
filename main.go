@@ -26,7 +26,19 @@ With no command, opens the interface.
   restart [world]          save, stop and start again
   say [--to <world>] <command>
                            send a console command
-  create <name> [version]  add a new world (latest release by default)
+  create [--fabric] <name> [version]
+                           add a new world (latest release by default);
+                           --fabric makes one that can have mods
+  mods <world>             list a Fabric world's mods
+  find-mod <world> <text>  search Modrinth for mods that fit a world
+  add-mod <world> <mod> [version]
+                           add a mod by its Modrinth name, or change its version
+  find-pack <world> <text> search Modrinth for modpacks that fit a world
+  add-pack <world> <modpack> [version]
+                           add the mods and settings a server needs from it
+  create --pack <modpack> <name> [modpack version]
+                           add a new world with a modpack in it
+  remove-mod <world> <mod> remove a mod or modpack
   saves                    list singleplayer worlds
   import <save> [version] [name]
                            copy a singleplayer world
@@ -67,14 +79,28 @@ func run(args []string) error {
 		}
 		return supervisor.Interrupt(pid)
 	case "create":
+		if len(args) > 1 && args[1] == "--pack" {
+			if len(args) < 4 || len(args) > 5 {
+				return errors.New(`usage: ` + store.App + ` create --pack <modpack> "<name>" [modpack version]`)
+			}
+			r := supervisor.Request{Op: "create-pack", World: args[3], Pack: args[2], MemoryMB: store.PackMemoryMB}
+			if len(args) == 5 {
+				r.Value = args[4]
+			}
+			return control(s, r, "")
+		}
+		op := "create"
+		if len(args) > 1 && args[1] == "--fabric" {
+			op, args = "create-fabric", args[1:]
+		}
 		if len(args) < 2 || len(args) > 3 {
-			return errors.New(`usage: ` + store.App + ` create "<name>" [version]`)
+			return errors.New(`usage: ` + store.App + ` create [--fabric] "<name>" [version]`)
 		}
 		v, err := versionArg(args, 2)
 		if err != nil {
 			return err
 		}
-		return control(s, supervisor.Request{Op: "create", World: args[1], Version: v}, "")
+		return control(s, supervisor.Request{Op: op, World: args[1], Version: v}, "")
 	case "saves":
 		for _, v := range store.Saves() {
 			fmt.Printf("%s  (%s, %s)\n", v.Name, v.Info.Version, v.Info.GameMode)
@@ -162,6 +188,35 @@ func run(args []string) error {
 			return fmt.Errorf(`usage: `+store.App+` %s "<world>" <player>`, args[0])
 		}
 		return control(s, supervisor.Request{Op: args[0], World: args[1], Value: args[2]}, "")
+	case "mods":
+		return listMods(s, rest)
+	case "find-mod", "find-pack":
+		if len(args) < 2 {
+			return fmt.Errorf(`usage: `+store.App+` %s "<world>" <text>`, args[0])
+		}
+		search := fetch.SearchMods
+		if args[0] == "find-pack" {
+			search = fetch.SearchPacks
+		}
+		return findMod(s, args[1], strings.Join(args[2:], " "), search)
+	case "add-mod", "add-pack":
+		if len(args) < 3 || len(args) > 4 {
+			return fmt.Errorf(`usage: `+store.App+` %s "<world>" <name on Modrinth> [version]`, args[0])
+		}
+		r := supervisor.Request{Op: args[0], World: args[1], Value: args[2]}
+		if len(args) == 4 {
+			r.Version = args[3]
+		}
+		return control(s, r, "")
+	case "remove-mod":
+		if len(args) != 3 {
+			return errors.New(`usage: ` + store.App + ` remove-mod "<world>" <mod>`)
+		}
+		id, err := installedMod(s, args[1], args[2])
+		if err != nil {
+			return err
+		}
+		return control(s, supervisor.Request{Op: "remove-mod", World: args[1], Value: id}, "")
 	case "status":
 		return status(s)
 	case "start":

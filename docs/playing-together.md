@@ -137,14 +137,34 @@ server.
 |---|---|
 | "You are not whitelisted" | Add them to **this** world's whitelist, and check the spelling of their username |
 | "Outdated client" or "Outdated server" | Their game has to use the world's version, shown in the **Worlds** list |
-| "Connection timed out" or "refused" | Is the world running, the computer awake, and Tailscale connected on both ends? Did they accept your invite? |
+| "Connection timed out" or "refused" | Is the world running, the computer awake, and Tailscale connected on both ends? Did they accept your invite? If all that's fine, check the firewall, see below |
 | "Unknown host" | They're using the MagicDNS name, but MagicDNS is off or Tailscale isn't connected on their device. Try the number instead |
-| It works on the server's computer but nowhere else | The firewall, see below |
+| It works on the server's computer but nowhere else, or one world works and another doesn't | The firewall, see below |
 
-**Firewall**
+### Windows Firewall
 
-- **Windows:** search for "Allow an app through Windows Firewall" and allow the **Java** entry
-  (there may be several). If there isn't one, restart the world and allow Java when asked.
+The first time a world uses a new version of Java, Windows asks on the server computer's own screen
+whether to allow it. Until you choose **Allow**, the world runs normally but other devices can't
+join. It's easy to miss if you started the world from another device, or if other windows cover it.
+
+mcspawner downloads the Java each Minecraft version needs, so you may be asked again when you start
+a world on a much older or newer version. It's once for each version of Java, not for each world.
+
+**If the pop-up is still open,** choose **Allow** and join again. You don't need to restart the world.
+
+**If it was closed or canceled,** Windows keeps blocking that Java and may not ask again. To allow it:
+
+1. On the server's computer, search the Start menu for **Allow an app through Windows Firewall**.
+2. Choose **Change settings** and find the Java entries. They may be called **java.exe** or
+   **OpenJDK Platform binary**, and there can be several.
+3. Select one and choose **Details** to see its folder. mcspawner's are in `C:\MinecraftServer\java`,
+   in a folder named after the Java version.
+4. Tick the entry, and both **Private** and **Public** next to it, then choose **OK**.
+
+If there's no entry for it, restart the world and choose **Allow** when Windows asks.
+
+### Firewall on macOS and Linux
+
 - **macOS:** in System Settings > Network > Firewall, make sure incoming connections aren't
   blocked for **java**.
 - **Linux:** if you use `ufw`, allow Minecraft over Tailscale only:

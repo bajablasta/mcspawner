@@ -66,6 +66,9 @@ type model struct {
 	worlds   []store.World
 	selected int
 	away     away
+	lookup   int // the latest one, see look
+	search   modSearch
+	modRow   int
 	findName tea.Cmd // fills in the rest of away
 	notice   string  // short-lived problem or progress message
 	bad      bool
@@ -314,6 +317,8 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Tick(time.Hour, func(time.Time) tea.Msg { return recheckMsg{} })
 	case recheckMsg:
 		return m, loadCatalog
+	case lookupMsg:
+		m.looked(msg)
 	case releasesMsg:
 		m.showReleases(msg)
 	case versionsMsg:
@@ -488,6 +493,11 @@ func (m *model) homeKey(s string) tea.Cmd {
 	case "x":
 		if len(m.worlds) > 0 {
 			m.export(name)
+		}
+	case "m":
+		if len(m.worlds) > 0 {
+			m.modRow = 0
+			m.mods(name)
 		}
 	case "b":
 		if len(m.worlds) > 0 {

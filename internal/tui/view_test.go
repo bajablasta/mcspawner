@@ -182,6 +182,7 @@ func TestDraftVersionList(t *testing.T) {
 	m := phone(t)
 	m.startDraft("Fresh", "26.4.1")
 	m.setDraft("level-seed", "7")
+	m.pickKey("down")                         // past the type
 	msg := m.pickKey("enter")().(releasesMsg) // needs the network, like the app
 	if msg.err != nil {
 		t.Skip(msg.err)

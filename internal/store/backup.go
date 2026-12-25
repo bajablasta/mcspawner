@@ -25,6 +25,7 @@ const (
 	BeforeRestore = "before-restore"
 	BeforeUpdate  = "before-update"
 	BeforeDelete  = "deleted"
+	BeforeMods    = "before-mods"
 )
 
 type Backup struct {
@@ -62,12 +63,12 @@ func (s Store) Backups(name string) ([]Backup, error) {
 	return out, nil
 }
 
-// Backup archives a world's whole folder except its logs. If check fails once
+// Backup archives a world's whole folder except its logs and what Fabric can make again. If check fails once
 // the files are read, the archive is thrown away.
 func (s Store) Backup(name, kind string, progress func(int), check func() error) (Backup, error) {
 	var b Backup
 	root := s.WorldDir(name)
-	files, total, err := listFiles(root, func(rel string) bool { return rel == "logs" })
+	files, total, err := listFiles(root, func(rel string) bool { return rel == "logs" || rel == fabricCache })
 	if err != nil {
 		return b, err
 	}

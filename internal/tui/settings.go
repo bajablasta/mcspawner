@@ -259,6 +259,11 @@ func (m *model) allSettings(name string) {
 }
 
 func (m *model) versions(name, current string) tea.Cmd {
+	if w, _ := m.store.World(name); w.Fabric != "" {
+		m.settings(name)
+		m.say("The version of a Fabric world can't be changed yet, since its mods have to match.", false)
+		return nil
+	}
 	if !m.stopped(name) {
 		m.settings(name)
 		m.say("Stop "+name+" before changing its version.", true)
@@ -295,6 +300,7 @@ type versionPicker struct {
 	world, note string
 	current     string // marked in the list, and where it starts
 	importing   bool   // current is what the world was last played in
+	fabric      bool   // leave out what Fabric doesn't support
 	back        func(*model)
 	picked      func(*model, string)
 }
@@ -347,6 +353,12 @@ func (m *model) pickVersion(p versionPicker) tea.Cmd {
 			oldest = current
 		}
 		releases, snapshots, err := fetch.Versions(context.Background(), oldest)
+		if p.fabric && err == nil {
+			var games map[string]bool
+			games, err = fetch.FabricGames(context.Background())
+			not := func(id string) bool { return !games[id] }
+			releases, snapshots = slices.DeleteFunc(releases, not), slices.DeleteFunc(snapshots, not)
+		}
 		return releasesMsg{releases, snapshots, err, show}
 	}
 }
@@ -436,7 +448,11 @@ func (m *model) versionToggle(releases, snapshots []string, redraw func(*model))
 }
 
 func (m *model) export(name string) {
-	m.ask("Export to Singleplayer as", "This makes a copy. Changes in one don't reach the other.", m.store.ExportName(name), func(m *model, target string) tea.Cmd {
+	hint := "This makes a copy. Changes in one don't reach the other."
+	if w, _ := m.store.World(name); w.Fabric != "" {
+		hint += " Only open it in a game with Fabric and the same mods, or it could lose what they added."
+	}
+	m.ask("Export to Singleplayer as", hint, m.store.ExportName(name), func(m *model, target string) tea.Cmd {
 		m.send(sup.Request{Op: "export", World: name, Target: strings.TrimSpace(target)})
 		return nil
 	})
