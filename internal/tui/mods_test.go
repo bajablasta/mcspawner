@@ -48,7 +48,7 @@ func TestModScreensFitPhone(t *testing.T) {
 		want []string
 	}{
 		"home":    {func(m *model) {}, []string{"1.21.1 Fabric", "m mods"}},
-		"mods":    {func(m *model) { m.homeKey("m"); m.pickKey("down"); m.pickKey("down") }, []string{"Search for mods", "Cobblemon", "1.8.3F", "off", "Needed by those mods", "Fabric API", "Players need this mod too"}},
+		"mods":    {func(m *model) { m.homeKey("m"); m.pickKey("down"); m.pickKey("down"); m.pickKey("down") }, []string{"Search for mods", "Cobblemon", "1.8.3F", "off", "Needed by those mods", "Fabric API", "Players need this mod too"}},
 		"mod":     {func(m *model) { m.mod("Mon", "mon") }, []string{"Turn off", "Change version", "Remove"}},
 		"results": {func(m *model) { results(m, 0) }, []string{"Cobblemon", "added", "Unsaid", "1K", "Adds a great many", "…"}},
 		"unsaid":  {func(m *model) { results(m, 1) }, []string{"May not work on a server"}},

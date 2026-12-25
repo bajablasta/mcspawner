@@ -4,6 +4,8 @@ package supervisor
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -12,7 +14,7 @@ var errAlreadyServing = errors.New("a supervisor is already running")
 
 // Protocol changes whenever clients and supervisors of different builds would
 // misunderstand each other.
-const Protocol = 10
+const Protocol = 11
 
 // several is the first protocol where more than one world could run.
 const several = 7
@@ -73,6 +75,28 @@ type Request struct {
 	MemoryMB int               `json:"memoryMB,omitempty"`
 	Props    map[string]string `json:"props,omitempty"`
 	Pack     string            `json:"pack,omitempty"` // modpack to make it from; Value is which version of it
+	// For add-pack, when a world's settings clash with the modpack's: Keep or
+	// Replace them. With neither, a clash is an error that lists them.
+	Settings string `json:"settings,omitempty"`
+}
+
+const (
+	Keep    = "keep"
+	Replace = "replace"
+)
+
+// clashError means that somebody has to choose, see Request.Settings.
+type clashError struct{ files []string }
+
+func (e clashError) Error() string {
+	return fmt.Sprintf("%s changed both in this world and in the modpack: %s", plural(len(e.files), "settings file"), strings.Join(e.files, ", "))
+}
+
+func plural(n int, what string) string {
+	if n != 1 {
+		what += "s"
+	}
+	return fmt.Sprintf("%d %s", n, what)
 }
 
 // Event is sent by the supervisor. Exactly one group of fields is set. A new
@@ -88,4 +112,5 @@ type Event struct {
 	Reply    int      `json:"reply,omitempty"` // answers Request.ID
 	Error    string   `json:"error,omitempty"`
 	Message  string   `json:"message,omitempty"`
+	Clash    []string `json:"clash,omitempty"` // with Error, the files to choose about
 }

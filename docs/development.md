@@ -8,9 +8,10 @@ You need [Go](https://go.dev/dl/), plus Bash for the end-to-end test. On Windows
 go test ./...
 go build -o mcspawner .              # mcspawner.exe on Windows
 scripts/smoke.sh ./mcspawner         # runs a real server in a throwaway folder
+scripts/smoke-mods.sh ./mcspawner    # the same with the Cobblemon modpack
 ```
 
-The end-to-end test downloads Minecraft and Java, and running it accepts the
+The end-to-end tests download Minecraft and Java, and running them accepts the
 [Minecraft EULA](https://aka.ms/MinecraftEULA). GitHub runs all of this on Windows, macOS and
 Linux after every push, and tests the installers too.
 
@@ -27,5 +28,5 @@ MCSPAWNER_SCREENSHOTS=1 go test ./internal/tui -run TestScreenshots
 
 ## Planned
 
-- Modded servers
+- Moving worlds with mods to a newer Minecraft version
 - Starting at sign-in

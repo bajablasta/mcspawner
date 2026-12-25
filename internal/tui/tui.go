@@ -63,6 +63,9 @@ type model struct {
 	asked    bool                 // that has been done once
 	creating int                  // the request to create a world, until it's answered
 	separate int                  // and the one to give worlds their own ports
+	packing  packing
+	packs    map[string][]store.Pack // the modpacks of each world
+	newer    newerMsg                // and newer versions of them
 	worlds   []store.World
 	selected int
 	away     away
@@ -120,7 +123,7 @@ func Run(s store.Store) error {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.connect, loadCatalog, m.findName, tick(), m.input.Focus())
+	return tea.Batch(m.connect, loadCatalog, m.findName, tick(), recheckPacks(), m.input.Focus())
 }
 
 // loadCatalog fails quietly: the note is only a courtesy.
@@ -240,6 +243,7 @@ func (m *model) loadWorlds(selectName string) {
 		}
 	}
 	m.worlds = worlds
+	m.loadPacks()
 	for i, w := range worlds {
 		if w.Name == selectName {
 			m.selected = i
@@ -267,6 +271,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.askPorts && m.screen == home && !m.busy {
 		m.askPorts = false
 		m.sharedPort()
+	}
+	if find := m.findNewer(); find != nil {
+		cmd = tea.Batch(cmd, find)
 	}
 	return next, cmd
 }
@@ -317,6 +324,11 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Tick(time.Hour, func(time.Time) tea.Msg { return recheckMsg{} })
 	case recheckMsg:
 		return m, loadCatalog
+	case newerMsg:
+		maps.Copy(m.newer, msg)
+	case recheckPacksMsg:
+		m.newer = nil
+		return m, recheckPacks()
 	case lookupMsg:
 		m.looked(msg)
 	case releasesMsg:
@@ -374,7 +386,9 @@ func (m *model) event(ev sup.Event) {
 		case m.separate:
 			m.separate, m.askPorts = 0, ev.Error == "" // there may be another shared port
 		}
-		if ev.Error != "" {
+		if len(ev.Clash) > 0 && ev.Reply == m.packing.id && (m.screen == home || m.screen == pick) {
+			m.settingsClash(ev.Clash)
+		} else if ev.Error != "" {
 			m.say(ev.Error, true)
 		} else if ev.Message != "" {
 			m.say(ev.Message, false)

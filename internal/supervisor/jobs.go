@@ -50,7 +50,7 @@ func (sv *supervisor) job(r Request) (string, error) {
 	case "add-mod":
 		return sv.addMod(r.World, r.Value, r.Version)
 	case "add-pack":
-		return sv.addPack(r.World, r.Value, r.Version)
+		return sv.addPack(r.World, r.Value, r.Version, r.Settings)
 	case "remove-mod":
 		return sv.removeMod(r.World, r.Value)
 	case "mod-on", "mod-off":

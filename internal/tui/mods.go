@@ -80,9 +80,15 @@ func (m *model) mods(name string) {
 		{label: "Search for mods", run: func(m *model) tea.Cmd { m.askMods(name, ""); return nil }},
 		{label: "Search for modpacks", run: func(m *model) tea.Cmd { m.askPacks(name, ""); return nil }},
 	}
+	if len(mods)+len(m.store.HandMods(name)) > 0 {
+		items = append(items, item{label: "What players need", about: "A message for friends: what to install and how to join.", run: func(m *model) tea.Cmd { m.invited(name); return nil }})
+	}
 	packs := store.PacksIn(mods)
 	for i, p := range packs {
 		it := item{label: p.Title, detail: p.Number, about: "Players need this modpack too, in the same version.", run: func(m *model) tea.Cmd { m.pack(name, p); return nil }}
+		if v := m.newerPack(name, p); v.ID != "" {
+			it.detail, it.about = "↑ "+v.Number, "It's on "+p.Number+", and "+v.Number+" is available. Players have to change along with you."
+		}
 		if i == 0 {
 			it.heading = "Modpacks"
 		}

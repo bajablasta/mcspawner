@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -17,6 +18,50 @@ func TestPackPath(t *testing.T) {
 		if p, good := PackPath(bad); good {
 			t.Errorf("%s was allowed as %q", bad, p)
 		}
+	}
+}
+
+func TestPackSettingsKept(t *testing.T) {
+	s := Store{Root: t.TempDir()}
+	s.CreateWorld("P", "1.21.1")
+	write := func(dir, name, text string) {
+		os.MkdirAll(filepath.Join(dir, "config"), 0o755)
+		if err := os.WriteFile(filepath.Join(dir, "config", name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one, two, world := t.TempDir(), t.TempDir(), s.WorldDir("P")
+	for name, text := range map[string]string{"untouched": "1", "mine": "1", "both": "1", "same": "1", "gone": "1"} {
+		write(one, name, text)
+	}
+	if s.KnowsPackFiles("P", "pack") {
+		t.Error("knew too early")
+	}
+	if err := s.AddPackFiles("P", "pack", one, nil); err != nil || !s.KnowsPackFiles("P", "pack") {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"mine": "edited", "both": "edited", "same": "2", "own": "x"} {
+		write(world, name, text)
+	}
+	os.Remove(filepath.Join(world, "config", "gone"))
+	for name, text := range map[string]string{"untouched": "2", "mine": "1", "both": "2", "same": "2", "gone": "2", "own": "y", "new": "2"} {
+		write(two, name, text)
+	}
+	mine, clash, err := s.ComparePackFiles("P", "pack", two)
+	if err != nil || strings.Join(mine, " ") != "config/mine" || strings.Join(clash, " ") != "config/both config/own" {
+		t.Fatal(mine, clash, err)
+	}
+	if err := s.AddPackFiles("P", "pack", two, append(mine, clash...)); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"untouched": "2", "mine": "edited", "both": "edited", "same": "2", "gone": "2", "own": "x", "new": "2"} {
+		if b, _ := os.ReadFile(filepath.Join(world, "config", name)); string(b) != want {
+			t.Errorf("%s: %q", name, b)
+		}
+	}
+	// The next time, what was kept only matters if the modpack changes it again.
+	if mine, clash, _ = s.ComparePackFiles("P", "pack", two); len(mine) != 3 || len(clash) != 0 {
+		t.Error(mine, clash)
 	}
 }
 
@@ -44,7 +89,7 @@ func TestPackWorld(t *testing.T) {
 	}
 	file := filepath.Join(s.WorldDir("P"), "config", "a.json")
 	os.WriteFile(file, []byte("old"), 0o644)
-	if err := s.AddPackFiles("P", dir); err != nil {
+	if err := s.AddPackFiles("P", "pack", dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(file); string(b) != "new" {

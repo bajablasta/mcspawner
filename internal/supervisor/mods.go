@@ -16,7 +16,14 @@ import (
 // what it returns. If the world has been played, it's backed up first: taking
 // out a mod can cost a world everything that mod added. Then also runs after
 // that backup, for changes to more than the list.
-func (sv *supervisor) changeMods(name string, change func(ctx context.Context, w store.World, mods []store.Mod, report fetch.Progress) ([]store.Mod, string, error), then ...func(w store.World) error) (string, error) {
+func (sv *supervisor) changeMods(name string, change modChange, then ...func(w store.World) error) (string, error) {
+	return sv.changeModsAnd(name, new(bool), change, then...)
+}
+
+type modChange func(ctx context.Context, w store.World, mods []store.Mod, report fetch.Progress) ([]store.Mod, string, error)
+
+// changeModsAnd makes the backup in any case if change sets always.
+func (sv *supervisor) changeModsAnd(name string, always *bool, change func(ctx context.Context, w store.World, mods []store.Mod, report fetch.Progress) ([]store.Mod, string, error), then ...func(w store.World) error) (string, error) {
 	s, w, err := sv.claim(name, "Changing the mods of", "changing the mods on")
 	if err != nil {
 		return "", err
@@ -37,7 +44,7 @@ func (sv *supervisor) changeMods(name string, change func(ctx context.Context, w
 	if err != nil {
 		return "", err
 	}
-	if played {
+	if played || *always {
 		b, err := sv.store.Backup(w.Name, store.BeforeMods, s.progress("Backing up "+w.Name), nil)
 		if err != nil {
 			return "", fmt.Errorf("couldn't back up %s, so its mods weren't changed: %w", w.Name, err)
@@ -177,31 +184,72 @@ func withPack(mods []store.Mod, p *fetch.Pack) []store.Mod {
 
 // addPack adds a modpack's server mods and settings to a world, or moves it to
 // another version of the modpack.
-func (sv *supervisor) addPack(name, project, version string) (string, error) {
+func (sv *supervisor) addPack(name, project, version, settings string) (string, error) {
 	var p *fetch.Pack
+	var keep []string
+	backup := false
 	defer func() {
 		if p != nil {
 			p.Close()
 		}
 	}()
-	return sv.changeMods(name, func(ctx context.Context, w store.World, mods []store.Mod, report fetch.Progress) ([]store.Mod, string, error) {
+	return sv.changeModsAnd(name, &backup, func(ctx context.Context, w store.World, mods []store.Mod, report fetch.Progress) ([]store.Mod, string, error) {
 		report("Looking up the modpack")
 		var err error
 		if p, err = fetch.OpenPack(ctx, sv.store, project, version, w.Version, report); err != nil {
 			return nil, "", err
 		}
+		if old := findPack(mods, p.Ref.Project); old != nil && !sv.store.KnowsPackFiles(w.Name, old.Project) {
+			sv.recallPack(ctx, w, *old, p, report)
+		}
+		mine, clash, err := sv.store.ComparePackFiles(w.Name, p.Ref.Project, p.Files)
+		if err != nil {
+			return nil, "", err
+		}
+		switch keep = mine; {
+		case len(clash) == 0:
+		case settings == Keep:
+			keep = append(keep, clash...)
+		case settings == Replace:
+			backup = true
+		default:
+			return nil, "", clashError{clash}
+		}
 		if err := p.Fetch(ctx, sv.store, report); err != nil {
 			return nil, "", err
 		}
-		return withPack(mods, p), packAdded(p), nil
+		msg := packAdded(p)
+		if len(keep) > 0 {
+			msg += " Kept " + plural(len(keep), "settings file") + " that you or a mod had changed."
+		}
+		if backup {
+			msg += " Your old settings are in the backup made just before."
+		}
+		return withPack(mods, p), msg, nil
 	}, func(w store.World) error {
 		if fetch.NewerLoader(p.Loader, w.Fabric) {
 			if err := sv.store.SetFabric(w.Name, p.Loader); err != nil {
 				return err
 			}
 		}
-		return sv.store.AddPackFiles(w.Name, p.Files)
+		return sv.store.AddPackFiles(w.Name, p.Ref.Project, p.Files, keep)
 	})
+}
+
+// recallPack finds out what the version of a modpack that a world has brought
+// along, for worlds from before that was written down. If that can't be done,
+// files that differ just look changed.
+func (sv *supervisor) recallPack(ctx context.Context, w store.World, old store.Pack, next *fetch.Pack, report fetch.Progress) {
+	if old.Version == next.Ref.Version {
+		sv.store.NotePackFiles(w.Name, old.Project, next.Files)
+		return
+	}
+	p, err := fetch.OpenPack(ctx, sv.store, old.Project, old.Version, w.Version, report)
+	if err != nil {
+		return
+	}
+	defer p.Close()
+	sv.store.NotePackFiles(w.Name, old.Project, p.Files)
 }
 
 func packAdded(p *fetch.Pack) string {

@@ -10,6 +10,7 @@ import (
 
 	"mcspawner/internal/fetch"
 	"mcspawner/internal/store"
+	sup "mcspawner/internal/supervisor"
 )
 
 func TestPackScreensFitPhone(t *testing.T) {
@@ -22,6 +23,12 @@ func TestPackScreensFitPhone(t *testing.T) {
 	add := func(m *model) {
 		mods := m.worldMods("Mon")
 		m.store.SaveMods("Mon", append(mods, store.Mod{Project: "emi", Title: "EMI", Number: "1.1", Pack: &store.Pack{Project: "pack", Title: title, Version: "id1.8.3", Number: "1.8.3"}}))
+	}
+	newer := func(m *model) {
+		add(m)
+		m.loadWorlds("Mon")
+		m.findNewer()
+		m.Update(newerMsg{{"pack", "id1.8.3", "1.21.1"}: v("1.8.4")})
 	}
 	results := func(m *model, world string) {
 		m.search = modSearch{world: world, query: "cobblemon", packs: true, found: found}
@@ -37,9 +44,18 @@ func TestPackScreensFitPhone(t *testing.T) {
 			m.search.found.Packs = 214
 			m.foundMods()
 		}, []string{"See modpacks", "214 found", "› Cobblemon"}},
-		"results":  {func(m *model) { results(m, "Mon") }, []string{"Modpacks matching cobblemon", "11M", "Only for players' own", "Not for Fabric 1.21.1"}},
-		"new":      {func(m *model) { results(m, "") }, []string{"Modpacks matching cobblemon", "Not for Fabric"}},
-		"mods":     {func(m *model) { add(m); m.mods("Mon") }, []string{"Search for modpacks", "1.8.3", "From Cobblemon Official", "EMI"}},
+		"results":    {func(m *model) { results(m, "Mon") }, []string{"Modpacks matching cobblemon", "11M", "Only for players' own", "Not for Fabric 1.21.1"}},
+		"new":        {func(m *model) { results(m, "") }, []string{"Modpacks matching cobblemon", "Not for Fabric"}},
+		"mods":       {func(m *model) { add(m); m.mods("Mon") }, []string{"Search for modpacks", "What players need", "1.8.3"}},
+		"mods end":   {func(m *model) { add(m); m.mods("Mon"); m.pickKey("pgdown") }, []string{"From Cobblemon Official", "EMI"}},
+		"newer":      {func(m *model) { newer(m) }, []string{"↑ Modpack 1.8.4 is available"}},
+		"newer mods": {func(m *model) { newer(m); m.mods("Mon") }, []string{"↑ 1.8.4"}},
+		"newer pack": {func(m *model) { newer(m); m.pack("Mon", store.PacksIn(m.worldMods("Mon"))[0]) }, []string{"Update to 1.8.4", "Change version", "1.8.4 is available"}},
+		"clash": {func(m *model) {
+			m.packing.id, m.packing.request.World = 7, "Mon"
+			m.event(sup.Event{Reply: 7, Error: "no", Clash: []string{"config/cobblemon/main.json", "config/b.json", "config/c.json", "config/d.json", "config/e.json"}})
+		}, []string{"Which settings for Mon?", "Keep mine", "Use the modpack's", "main.json", "and 2 more"}},
+		"invite":   {func(m *model) { add(m); m.invited("Mon") }, []string{"What players need", "Copy this message", "whitelist", "Only you", "Join my Minecraft", "…"}},
 		"pack":     {func(m *model) { add(m); m.pack("Mon", store.PacksIn(m.worldMods("Mon"))[0]) }, []string{"Change version", "1.8.3", "Remove"}},
 		"plan":     {func(m *model) { m.plannedPack("Mon", plan, (*model).foundMods) }, []string{"Add 1.8.4", "Choose another version", "Only the mods a server needs", "Players need this modpack too", "ones you trust"}},
 		"change":   {func(m *model) { add(m); m.plannedPack("Mon", plan, (*model).foundMods) }, []string{"Change to 1.8.4", "damage a world"}},

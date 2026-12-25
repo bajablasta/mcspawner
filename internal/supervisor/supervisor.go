@@ -163,6 +163,9 @@ func (sv *supervisor) handle(c net.Conn) {
 			ev := Event{Reply: r.ID, Message: msg}
 			if err != nil {
 				ev.Error, ev.Message = err.Error(), ""
+				if clash := (clashError{}); errors.As(err, &clash) {
+					ev.Clash = clash.files
+				}
 			}
 			sv.mu.Lock()
 			defer sv.mu.Unlock()

@@ -11,6 +11,7 @@ computer, so you and your friends can join from anywhere.
 - Run several worlds at once, each with a live console and an address that never changes
 - Back up while people are playing, and restore
 - Change settings, manage the whitelist, and update Minecraft versions safely
+- Search for Fabric mods and modpacks and play with them
 
 Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 
@@ -22,6 +23,7 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 
 1. [Install mcspawner](docs/install.md)
 2. [Let yourself and friends join from anywhere](docs/playing-together.md)
+3. [Play with mods](docs/mods.md)
 
 ## Good to know
 
@@ -43,7 +45,8 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 - **Deleting** a world makes a final backup and keeps its others. Press `n` to bring it back.
   To remove it for good, delete its folder from `backups` too.
 - **Java** is downloaded for you and kept separate from any Java you have installed.
-  Downloads come from Mojang and Adoptium and are checked against published checksums.
+  Downloads come from Mojang and Adoptium, and mods from Fabric and Modrinth. All are checked
+  against published checksums.
 
 ## Where things are
 

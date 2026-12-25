@@ -29,13 +29,17 @@ With no command, opens the interface.
   create [--fabric] <name> [version]
                            add a new world (latest release by default);
                            --fabric makes one that can have mods
+  invite <world>           print a message for friends: what to install and how
+                           to join
   mods <world>             list a Fabric world's mods
   find-mod <world> <text>  search Modrinth for mods that fit a world
   add-mod <world> <mod> [version]
                            add a mod by its Modrinth name, or change its version
   find-pack <world> <text> search Modrinth for modpacks that fit a world
-  add-pack <world> <modpack> [version]
-                           add the mods and settings a server needs from it
+  add-pack [--keep|--replace] <world> <modpack> [version]
+                           add the mods and settings a server needs from it;
+                           the options say what to do with settings that were
+                           changed here and in the modpack
   create --pack <modpack> <name> [modpack version]
                            add a new world with a modpack in it
   remove-mod <world> <mod> remove a mod or modpack
@@ -188,6 +192,10 @@ func run(args []string) error {
 			return fmt.Errorf(`usage: `+store.App+` %s "<world>" <player>`, args[0])
 		}
 		return control(s, supervisor.Request{Op: args[0], World: args[1], Value: args[2]}, "")
+	case "invite":
+		text, err := tui.Invite(s, rest)
+		fmt.Print(text)
+		return err
 	case "mods":
 		return listMods(s, rest)
 	case "find-mod", "find-pack":
@@ -200,10 +208,15 @@ func run(args []string) error {
 		}
 		return findMod(s, args[1], strings.Join(args[2:], " "), search)
 	case "add-mod", "add-pack":
+		settings := ""
+		if len(args) > 1 && args[0] == "add-pack" && (args[1] == "--keep" || args[1] == "--replace") {
+			settings = args[1][2:]
+			args = append([]string{args[0]}, args[2:]...)
+		}
 		if len(args) < 3 || len(args) > 4 {
 			return fmt.Errorf(`usage: `+store.App+` %s "<world>" <name on Modrinth> [version]`, args[0])
 		}
-		r := supervisor.Request{Op: args[0], World: args[1], Value: args[2]}
+		r := supervisor.Request{Op: args[0], World: args[1], Value: args[2], Settings: settings}
 		if len(args) == 4 {
 			r.Version = args[3]
 		}
@@ -275,6 +288,9 @@ func control(s store.Store, r supervisor.Request, want supervisor.Phase) error {
 	for ev := range c.Events {
 		switch {
 		case ev.Reply == id:
+			if len(ev.Clash) > 0 {
+				return errors.New(ev.Error + "\nNothing was changed. Repeat it with --keep to keep yours, or --replace to use the modpack's")
+			}
 			if ev.Error != "" {
 				return errors.New(ev.Error)
 			}

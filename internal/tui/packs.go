@@ -31,7 +31,15 @@ func (m *model) askPacks(name, query string) {
 // pack is what can be done with a modpack a world already has.
 func (m *model) pack(name string, p store.Pack) {
 	back := func(m *model) { m.mods(name) }
-	m.pick(p.Title, []item{
+	var items []item
+	note := "Players need this modpack too, in the same version."
+	if v := m.newerPack(name, p); v.ID != "" {
+		note = v.Number + " is available. Players have to change to it along with you."
+		items = append(items, item{label: "Update to " + v.Number, run: func(m *model) tea.Cmd {
+			return m.planPack(name, p.Project, v.ID, back, false)
+		}})
+	}
+	m.pick(p.Title, append(items, []item{
 		{label: "Change version", detail: p.Number, run: func(m *model) tea.Cmd {
 			return m.planPack(name, p.Project, p.Version, back, true)
 		}},
@@ -47,8 +55,8 @@ func (m *model) pack(name string, p store.Pack) {
 			m.question.back = back
 			return nil
 		}},
-	})
-	m.list.note, m.list.back = "Players need this modpack too, in the same version.", back
+	}...))
+	m.list.note, m.list.back = note, back
 }
 
 func (m *model) planPack(name, project, version string, back func(*model), pickVersion bool) tea.Cmd {
@@ -115,7 +123,7 @@ func (m *model) plannedPack(name string, p fetch.PackPlan, back func(*model)) {
 				return nil
 			}
 			m.goHome() // where its progress shows, as this can take a while
-			m.send(sup.Request{Op: "add-pack", World: name, Value: p.Info.ID, Version: v.ID})
+			m.sendPack(sup.Request{Op: "add-pack", World: name, Value: p.Info.ID, Version: v.ID})
 			return nil
 		}}
 	}
@@ -124,6 +132,37 @@ func (m *model) plannedPack(name string, p fetch.PackPlan, back func(*model)) {
 		"Players need this modpack too, in the same version.",
 		"Mods can do anything on this computer that you can, so only add ones you trust.")
 	m.list.note, m.list.back = strings.Join(lines, "\n"), back
+}
+
+// packing is the last request to add a modpack, in case it has to be repeated
+// with an answer.
+type packing struct {
+	id      int
+	request sup.Request
+}
+
+func (m *model) sendPack(r sup.Request) { m.packing = packing{m.send(r), r} }
+
+// settingsClash asks what to do about settings that were changed both here and
+// in a new version of the modpack. Nothing has been changed yet.
+func (m *model) settingsClash(files []string) {
+	r := m.packing.request
+	answer := func(settings string) func(*model) tea.Cmd {
+		return func(m *model) tea.Cmd {
+			r.Settings = settings
+			m.sendPack(r)
+			return nil
+		}
+	}
+	m.pick("Which settings for "+r.World+"?", []item{
+		{label: "Keep mine", about: "Whatever is new in the modpack's versions is left out.", run: answer(sup.Keep)},
+		{label: "Use the modpack's", about: "The world is backed up first, with your settings in it.", run: answer(sup.Replace)},
+	})
+	short := files
+	if len(files) > 4 {
+		short = append(files[:3:3], fmt.Sprintf("and %d more", len(files)-3))
+	}
+	m.list.note = "You or a mod changed these files, and the modpack has new versions of them:\n" + strings.Join(short, "\n")
 }
 
 func (m *model) packVersions(name string, p fetch.PackPlan, back func(*model)) {

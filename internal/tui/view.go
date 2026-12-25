@@ -178,6 +178,14 @@ func (m *model) homeView() string {
 // newerNote mentions a newer release for the world in the header. It never
 // asks for anything; updating stays in settings.
 func (m *model) newerNote() string {
+	if len(m.worlds) > 0 && m.worlds[m.selected].Fabric != "" { // its mods tie it to its Minecraft version
+		for _, p := range m.packs[m.current()] {
+			if v := m.newerPack(m.current(), p); v.ID != "" {
+				return warn.Render("↑ Modpack " + ansi.Truncate(v.Number, 14, "…") + " is available")
+			}
+		}
+		return ""
+	}
 	st := m.state(m.current())
 	version := st.Version
 	if st.Phase == "" || st.Phase == sup.Stopped {

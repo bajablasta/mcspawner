@@ -176,6 +176,16 @@ func TestBadPacks(t *testing.T) {
 	}
 }
 
+func TestNewerPack(t *testing.T) {
+	fakeModrinth(t) // mon has 3b (beta), 2, then 1
+	for have, want := range map[string]string{"mon-1": "mon-2", "mon-2": "", "mon-3b": "", "gone": ""} {
+		v, ok, err := NewerPack(context.Background(), "mon", have, "1.21.1")
+		if err != nil || v.ID != want || ok != (want != "") {
+			t.Errorf("%s: %q %v", have, v.ID, err)
+		}
+	}
+}
+
 func TestNewerLoader(t *testing.T) {
 	for _, c := range []struct {
 		a, b string

@@ -107,6 +107,21 @@ func PlanPack(ctx context.Context, project, version, game string) (p PackPlan, e
 	return p, nil
 }
 
+// NewerPack finds the newest release of a modpack for a Minecraft version, if
+// it came out after the given version.
+func NewerPack(ctx context.Context, project, version, game string) (v ModVersion, found bool, err error) {
+	list, err := ModVersions(ctx, project, game)
+	if err != nil {
+		return v, false, err
+	}
+	have := slices.IndexFunc(list, func(v ModVersion) bool { return v.ID == version })
+	at := slices.IndexFunc(list, func(v ModVersion) bool { return v.Type == "release" })
+	if at < 0 || have < 0 || at >= have {
+		return v, false, nil
+	}
+	return list[at], true, nil
+}
+
 // OpenPack downloads a version of a modpack, or the newest release if version
 // is empty. If game isn't empty, it has to be for that Minecraft version. The
 // mods themselves are left to Fetch.
