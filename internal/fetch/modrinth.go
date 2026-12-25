@@ -287,7 +287,38 @@ func PlanMod(ctx context.Context, have []store.Mod, project, version, game strin
 
 	// Follow what it needs, and what those need, until there's nothing new.
 	seen := map[string]bool{p.Info.ID: true}
-	queue := []ModVersion{chosen}
+	needs := func(parent int, project string) { // parent is a place in Extra, or -1
+		m := &p.Mod
+		if parent >= 0 {
+			m = &p.Extra[parent]
+		}
+		if !slices.Contains(m.Needs, project) {
+			m.Needs = append(m.Needs, project)
+		}
+	}
+	var turnOn func(project string) // one that's here already, and what it needs
+	turnOn = func(project string) {
+		i := slices.IndexFunc(have, func(m store.Mod) bool { return m.Project == project })
+		if i < 0 {
+			return
+		}
+		if have[i].Off {
+			on := have[i]
+			on.Off = false
+			p.Extra = append(p.Extra, on)
+		}
+		for _, id := range have[i].Needs {
+			if !seen[id] && slices.ContainsFunc(have, func(m store.Mod) bool { return m.Project == id }) {
+				seen[id] = true
+				turnOn(id)
+			}
+		}
+	}
+	type step struct {
+		ModVersion
+		at int
+	}
+	queue := []step{{chosen, -1}}
 	for len(queue) > 0 {
 		v := queue[0]
 		queue = queue[1:]
@@ -308,16 +339,13 @@ func PlanMod(ctx context.Context, have []store.Mod, project, version, game strin
 				p.Missing = append(p.Missing, plainText(d.FileName))
 				continue
 			}
+			needs(v.at, d.ProjectID)
 			if seen[d.ProjectID] {
 				continue
 			}
 			seen[d.ProjectID] = true
-			if i := slices.IndexFunc(have, func(m store.Mod) bool { return m.Project == d.ProjectID }); i >= 0 {
-				if have[i].Off {
-					on := have[i]
-					on.Off = false
-					p.Extra = append(p.Extra, on)
-				}
+			if slices.ContainsFunc(have, func(m store.Mod) bool { return m.Project == d.ProjectID }) {
+				turnOn(d.ProjectID)
 				continue
 			}
 			info, err := modInfo(ctx, d.ProjectID)
@@ -339,7 +367,7 @@ func PlanMod(ctx context.Context, have []store.Mod, project, version, game strin
 			}
 			m.Auto = true
 			p.Extra = append(p.Extra, m)
-			queue = append(queue, exact)
+			queue = append(queue, step{exact, len(p.Extra) - 1})
 		}
 	}
 	return p, conflicts(have, append([]store.Mod{p.Mod}, p.Extra...))

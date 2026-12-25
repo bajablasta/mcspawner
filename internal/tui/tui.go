@@ -66,7 +66,7 @@ type model struct {
 	worlds   []store.World
 	selected int
 	away     away
-	lookup   int // the latest one, see look
+	lookup   int // changes with every list, see movedOn
 	search   modSearch
 	modRow   int
 	findName tea.Cmd // fills in the rest of away

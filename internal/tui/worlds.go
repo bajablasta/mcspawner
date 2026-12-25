@@ -37,6 +37,7 @@ type list struct {
 
 func (m *model) pick(title string, items []item) {
 	m.screen, m.list = pick, list{title: title, items: items}
+	m.lookup++ // whatever is still being looked up was for an earlier list
 }
 
 func (m *model) pickKey(s string) tea.Cmd {

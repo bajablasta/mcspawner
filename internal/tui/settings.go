@@ -18,6 +18,7 @@ import (
 )
 
 type versionsMsg struct {
+	id                  int
 	world, current      string
 	releases, snapshots []string
 	err                 error
@@ -281,8 +282,9 @@ func (m *model) versions(name, current string) tea.Cmd {
 	}
 	m.versionList(name, nil, "Looking up versions...")
 	m.list.loading = true
+	id := m.lookup
 	return func() tea.Msg {
-		v := versionsMsg{world: name, current: current}
+		v := versionsMsg{id: id, world: name, current: current}
 		v.releases, v.snapshots, v.err = fetch.Versions(context.Background(), current)
 		other := func(id string) bool { return id == current }
 		v.releases, v.snapshots = slices.DeleteFunc(v.releases, other), slices.DeleteFunc(v.snapshots, other)
@@ -291,6 +293,7 @@ func (m *model) versions(name, current string) tea.Cmd {
 }
 
 type releasesMsg struct {
+	id                  int
 	releases, snapshots []string
 	err                 error
 	show                func(m *model, releases, snapshots []string)
@@ -315,6 +318,7 @@ func (m *model) pickVersion(p versionPicker) tea.Cmd {
 	}
 	m.pick(title, nil)
 	m.list.note, m.list.back, m.list.loading = "Looking up versions...", back, true
+	lookup := m.lookup
 	var show func(m *model, releases, snapshots []string)
 	show = func(m *model, releases, snapshots []string) {
 		items := []item{{label: "Type a version", run: func(m *model) tea.Cmd {
@@ -359,13 +363,13 @@ func (m *model) pickVersion(p versionPicker) tea.Cmd {
 			not := func(id string) bool { return !games[id] }
 			releases, snapshots = slices.DeleteFunc(releases, not), slices.DeleteFunc(snapshots, not)
 		}
-		return releasesMsg{releases, snapshots, err, show}
+		return releasesMsg{lookup, releases, snapshots, err, show}
 	}
 }
 
 func (m *model) showReleases(r releasesMsg) {
 	switch {
-	case m.screen != pick || !m.list.loading: // moved on while it was loading
+	case m.movedOn(r.id):
 	case r.err != nil:
 		m.list.note = "Couldn't look up versions: " + r.err.Error()
 	default:
@@ -380,8 +384,8 @@ func (m *model) versionList(name string, items []item, note string) {
 }
 
 func (m *model) showVersions(v versionsMsg) {
-	if m.screen != pick || !m.list.loading {
-		return // moved on while the list was loading
+	if m.movedOn(v.id) {
+		return
 	}
 	if v.err != nil {
 		m.versionList(v.world, nil, "Couldn't look up versions: "+v.err.Error())

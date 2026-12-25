@@ -3,7 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
-	"slices"
+
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -12,16 +12,6 @@ import (
 	"mcspawner/internal/store"
 	sup "mcspawner/internal/supervisor"
 )
-
-// packsIn lists the modpacks that a world's mods came with.
-func packsIn(mods []store.Mod) (packs []store.Pack) {
-	for _, m := range mods {
-		if m.Pack != nil && !slices.ContainsFunc(packs, func(p store.Pack) bool { return p.Project == m.Pack.Project }) {
-			packs = append(packs, *m.Pack)
-		}
-	}
-	return packs
-}
 
 // askPacks searches for modpacks to add to a world, or to make a new world
 // from if there's no name.
@@ -68,8 +58,8 @@ func (m *model) planPack(name, project, version string, back func(*model), pickV
 	}
 	return m.look("Modpacks", "Looking up the modpack...", back, func(ctx context.Context) (func(*model), error) {
 		p, err := fetch.PlanPack(ctx, project, version, game)
-		if err != nil && version != "" { // that version may be gone by now
-			p, err = fetch.PlanPack(ctx, project, "", game)
+		if pickVersion && len(p.Versions) > 0 {
+			err = nil // the version it has may be gone, but there are others to pick from
 		}
 		return func(m *model) {
 			if pickVersion {
@@ -84,7 +74,7 @@ func (m *model) planPack(name, project, version string, back func(*model), pickV
 // packHere is the version of a modpack that a world has, or empty.
 func (m *model) packHere(name, project string) string {
 	if name != "" {
-		for _, p := range packsIn(m.worldMods(name)) {
+		for _, p := range store.PacksIn(m.worldMods(name)) {
 			if p.Project == project {
 				return p.Version
 			}

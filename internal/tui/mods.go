@@ -25,7 +25,6 @@ type lookupMsg struct {
 func (m *model) look(title, note string, back func(*model), work func(ctx context.Context) (func(*model), error)) tea.Cmd {
 	m.pick(title, nil)
 	m.list.note, m.list.back, m.list.loading = note, back, true
-	m.lookup++
 	id := m.lookup
 	return func() tea.Msg {
 		show, err := work(context.Background())
@@ -33,9 +32,14 @@ func (m *model) look(title, note string, back func(*model), work func(ctx contex
 	}
 }
 
+// movedOn reports whether the list that something was looked up for is gone.
+func (m *model) movedOn(id int) bool {
+	return m.screen != pick || !m.list.loading || id != m.lookup
+}
+
 func (m *model) looked(msg lookupMsg) {
 	switch {
-	case m.screen != pick || !m.list.loading || msg.id != m.lookup: // moved on while it was loading
+	case m.movedOn(msg.id):
 	case msg.err != nil:
 		m.list.loading = false
 		m.list.note = "That didn't work: " + msg.err.Error()
@@ -76,7 +80,7 @@ func (m *model) mods(name string) {
 		{label: "Search for mods", run: func(m *model) tea.Cmd { m.askMods(name, ""); return nil }},
 		{label: "Search for modpacks", run: func(m *model) tea.Cmd { m.askPacks(name, ""); return nil }},
 	}
-	packs := packsIn(mods)
+	packs := store.PacksIn(mods)
 	for i, p := range packs {
 		it := item{label: p.Title, detail: p.Number, about: "Players need this modpack too, in the same version.", run: func(m *model) tea.Cmd { m.pack(name, p); return nil }}
 		if i == 0 {
@@ -267,8 +271,8 @@ func (m *model) foundMods() {
 	if s.world != "" {
 		for _, o := range m.worldMods(s.world) {
 			added[o.Project] = true
-			if o.Pack != nil {
-				added[o.Pack.Project] = true
+			for _, p := range o.Packs() {
+				added[p.Project] = true
 			}
 		}
 	}
@@ -386,8 +390,8 @@ func (m *model) planMod(name, project, version string, back func(*model), pickVe
 	mods := m.worldMods(name)
 	return m.look("Mods for "+name, "Looking up the mod...", back, func(ctx context.Context) (func(*model), error) {
 		p, err := fetch.PlanMod(ctx, mods, project, version, w.Version)
-		if err != nil && version != "" { // that version may be gone by now
-			p, err = fetch.PlanMod(ctx, mods, project, "", w.Version)
+		if pickVersion && len(p.Versions) > 0 {
+			err = nil // the version it has may be gone, but there are others to pick from
 		}
 		return func(m *model) {
 			if pickVersion {
@@ -440,7 +444,7 @@ func (m *model) plannedMod(name string, p fetch.Plan, mods []store.Mod, back fun
 
 func (m *model) modVersions(name string, p fetch.Plan, mods []store.Mod, back func(*model)) {
 	have := ""
-	if i := slices.IndexFunc(mods, func(o store.Mod) bool { return o.Project == p.Mod.Project }); i >= 0 {
+	if i := slices.IndexFunc(mods, func(o store.Mod) bool { return o.Project == p.Info.ID }); i >= 0 {
 		have = mods[i].Version
 	}
 	at := 0
@@ -457,7 +461,7 @@ func (m *model) modVersions(name string, p fetch.Plan, mods []store.Mod, back fu
 			at = i
 		}
 		items = append(items, item{label: v.Number, detail: detail, run: func(m *model) tea.Cmd {
-			return m.planMod(name, p.Mod.Project, v.ID, back, false)
+			return m.planMod(name, p.Info.ID, v.ID, back, false)
 		}})
 	}
 	m.pick("Versions of "+p.Info.Title, items)

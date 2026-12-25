@@ -274,7 +274,7 @@ func TestVersionToggle(t *testing.T) {
 
 	m.versionList("W", nil, "")
 	m.list.loading = true
-	m.showVersions(versionsMsg{world: "W", current: "x", releases: rel, snapshots: snap[:2]})
+	m.showVersions(versionsMsg{id: m.lookup, world: "W", current: "x", releases: rel, snapshots: snap[:2]})
 	if count() != 10 {
 		t.Fatalf("%d rows", count())
 	}

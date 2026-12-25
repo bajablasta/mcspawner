@@ -40,7 +40,7 @@ func TestPackScreensFitPhone(t *testing.T) {
 		"results":  {func(m *model) { results(m, "Mon") }, []string{"Modpacks matching cobblemon", "11M", "Only for players' own", "Not for Fabric 1.21.1"}},
 		"new":      {func(m *model) { results(m, "") }, []string{"Modpacks matching cobblemon", "Not for Fabric"}},
 		"mods":     {func(m *model) { add(m); m.mods("Mon") }, []string{"Search for modpacks", "1.8.3", "From Cobblemon Official", "EMI"}},
-		"pack":     {func(m *model) { add(m); m.pack("Mon", packsIn(m.worldMods("Mon"))[0]) }, []string{"Change version", "1.8.3", "Remove"}},
+		"pack":     {func(m *model) { add(m); m.pack("Mon", store.PacksIn(m.worldMods("Mon"))[0]) }, []string{"Change version", "1.8.3", "Remove"}},
 		"plan":     {func(m *model) { m.plannedPack("Mon", plan, (*model).foundMods) }, []string{"Add 1.8.4", "Choose another version", "Only the mods a server needs", "Players need this modpack too", "ones you trust"}},
 		"change":   {func(m *model) { add(m); m.plannedPack("Mon", plan, (*model).foundMods) }, []string{"Change to 1.8.4", "damage a world"}},
 		"plan new": {func(m *model) { m.plannedPack("", plan, (*model).foundMods) }, []string{"Use 1.8.4", "1.21.1"}},

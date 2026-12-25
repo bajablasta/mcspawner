@@ -243,6 +243,13 @@ func (p *Pack) sort(ctx context.Context, index packIndex, jars map[string]string
 		if !isMod && (refused || !isFile) {
 			continue
 		}
+		// What comes inside the modpack replaces what it downloads.
+		if _, inside := jars[jar]; isMod && inside {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(p.Files, rel)); !isMod && err == nil {
+			continue
+		}
 		from := ""
 		for _, d := range f.Downloads {
 			if u, err := url.Parse(d); err == nil && u.Scheme == "https" && slices.Contains(packHosts, u.Host) {
@@ -409,8 +416,8 @@ func (p *Pack) Fetch(ctx context.Context, s store.Store, report Progress) error 
 		for i, m := range p.left {
 			if m.file == "" {
 				m.file = filepath.Join(p.dir, fmt.Sprintf("left-%d.jar", i))
-				if err := download(ctx, m.mod.URL, m.file, sha512.New(), m.mod.SHA512, "Checking "+m.mod.Title, report); err != nil {
-					return fmt.Errorf("%s: %w", m.mod.Title, err)
+				if download(ctx, m.mod.URL, m.file, sha512.New(), m.mod.SHA512, "Checking "+m.mod.Title, report) != nil {
+					continue // if it was needed after all, Fabric will say so
 				}
 			}
 			left = append(left, checkedMod{m, readMod(m.file)})
@@ -500,7 +507,42 @@ func settle(kept, left []checkedMod) []checkedMod {
 type modDetails struct {
 	ids     []string // its own, and those of the mods inside it
 	needs   []string
-	players bool // Fabric won't load it on a server
+	loader  string // the oldest Fabric it works with, if it says so
+	players bool   // Fabric won't load it on a server
+}
+
+// NeedsLoader is the oldest Fabric that works with all of these mods, or empty
+// if they don't say.
+func NeedsLoader(s store.Store, mods []store.Mod) (oldest string) {
+	for _, m := range mods {
+		if l := readMod(s.ModFile(m)).loader; NewerLoader(l, oldest) {
+			oldest = l
+		}
+	}
+	return oldest
+}
+
+var atLeastRe = regexp.MustCompile(`^\s*(?:>=|~|\^)\s*([0-9][0-9.]*)`)
+
+// atLeast reads the lower end of a range of versions. A list means that any one
+// of them will do.
+func atLeast(rule json.RawMessage) string {
+	var any []string
+	if json.Unmarshal(rule, &any) != nil {
+		any = make([]string, 1)
+		json.Unmarshal(rule, &any[0])
+	}
+	lowest := ""
+	for i, one := range any {
+		found := atLeastRe.FindStringSubmatch(one)
+		if found == nil {
+			return ""
+		}
+		if i == 0 || NewerLoader(lowest, found[1]) {
+			lowest = found[1]
+		}
+	}
+	return lowest
 }
 
 // readMod gives nothing for a file it can't read, which Fabric will then
@@ -549,6 +591,7 @@ func readModIn(r *zip.Reader, depth int) (d modDetails) {
 	}
 	d.ids = append(info.Provides, info.ID)
 	d.players = info.Environment == "client"
+	d.loader = atLeast(info.Depends["fabricloader"])
 	for id := range info.Depends {
 		switch id {
 		case "minecraft", "java", "fabricloader", "mixinextras": // always there

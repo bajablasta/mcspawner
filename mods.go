@@ -71,16 +71,31 @@ func installedMod(s store.Store, name, mod string) (string, error) {
 		return "", err
 	}
 	mods, err := s.Mods(w.Name)
-	for _, m := range mods {
-		if m.Project == mod || strings.EqualFold(m.Title, mod) {
-			return m.Project, nil
-		}
-		if p := m.Pack; p != nil && (p.Project == mod || strings.EqualFold(p.Title, mod)) {
-			return p.Project, nil
-		}
-	}
 	if err != nil {
 		return "", err
 	}
-	return "", fmt.Errorf("%s has no mod called %q", w.Name, mod)
+	var ids []string
+	for _, m := range mods {
+		if m.Project == mod {
+			return mod, nil
+		}
+		if strings.EqualFold(m.Title, mod) {
+			ids = append(ids, m.Project)
+		}
+	}
+	for _, p := range store.PacksIn(mods) {
+		if p.Project == mod {
+			return mod, nil
+		}
+		if strings.EqualFold(p.Title, mod) {
+			ids = append(ids, p.Project)
+		}
+	}
+	switch len(ids) {
+	case 0:
+		return "", fmt.Errorf("%s has no mod called %q", w.Name, mod)
+	case 1:
+		return ids[0], nil
+	}
+	return "", fmt.Errorf("%s has more than one %q, so give one of these instead: %s (modpacks come last)", w.Name, mod, strings.Join(ids, ", "))
 }

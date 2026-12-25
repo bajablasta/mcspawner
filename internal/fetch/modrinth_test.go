@@ -115,6 +115,14 @@ func TestPlanMod(t *testing.T) {
 	if p, _ := plan("mon", "", store.Mod{Project: "lib", Version: "lib-0", Off: true}); ids(p.Extra) != "lib-0 " || p.Extra[0].Off {
 		t.Errorf("didn't turn it on: %+v", p.Extra)
 	}
+	// api was only given by version, so its name has to be found out for lib to keep it.
+	if len(p.Extra) != 2 || strings.Join(p.Extra[0].Needs, " ") != "mon api" {
+		t.Errorf("%+v", p.Extra)
+	}
+	lib := store.Mod{Project: "lib", Version: "lib-0", Needs: []string{"deep", "lib"}}
+	if p, _ := plan("mon", "", lib, store.Mod{Project: "deep", Version: "deep-0", Off: true}); ids(p.Extra) != "deep-0 " {
+		t.Errorf("left what lib needs off: %s", ids(p.Extra))
+	}
 	if p, _ := plan("mon", "1"); p.Mod.Version != "mon-1" || len(p.Extra) != 0 {
 		t.Errorf("chosen version: %+v", p.Mod)
 	}

@@ -96,6 +96,8 @@ func TestOpenPack(t *testing.T) {
 		packed("mods/forgot.jar", "forgot", "required"), // not marked, but Modrinth knows
 		packed("mods/other.jar", "somewhere else", "required"),
 		packed("shaderpacks/x.zip", "x", "required"),
+		packed("config/a.json", "replaced", "required"), // would fail if it was downloaded
+		packed("mods/homemade.jar", "original", "required"),
 	), map[string]string{
 		"overrides/config/a.json":          "both",
 		"server-overrides/config/a.json":   "server",
@@ -185,6 +187,23 @@ func TestNewerLoader(t *testing.T) {
 	}
 }
 
+func TestAtLeast(t *testing.T) {
+	for rule, want := range map[string]string{`">=0.16.5"`: "0.16.5", `"*"`: "", `"~0.15"`: "0.15", `[">=0.17", ">=0.16.1"]`: "0.16.1", `[">=0.17", "*"]`: "", `">=0.16.0 <1"`: "0.16.0", "": ""} {
+		if got := atLeast(json.RawMessage(rule)); got != want {
+			t.Errorf("%s: %q", rule, got)
+		}
+	}
+	s := store.Store{Root: t.TempDir()}
+	jar := jarOf(`{"id":"a","depends":{"fabricloader":">=0.17"}}`)
+	m := store.Mod{File: "a.jar", SHA512: sum512(jar)}
+	file := filepath.Join(t.TempDir(), "a.jar")
+	os.WriteFile(file, []byte(jar), 0o644)
+	s.KeepMod(m, file)
+	if got := NeedsLoader(s, []store.Mod{m}); got != "0.17" {
+		t.Error(got)
+	}
+}
+
 func jarOf(info string, inside ...string) string {
 	var b bytes.Buffer
 	zw := zip.NewWriter(&b)
@@ -222,7 +241,9 @@ func TestPackMarksWrong(t *testing.T) {
 		}
 		p.Mods = append(p.Mods, m.mod)
 	}
-	p.left = []packMod{add("deep", deep), add("extra", extra), add("lib", lib), add("another", jarOf(`{"id":"more","environment":"client"}`))}
+	gone := packMod{mod: store.Mod{Project: "gone", Title: "gone", URL: "http://127.0.0.1:1/gone.jar"}} // mustn't stop the rest
+	p.Players++
+	p.left = []packMod{gone, add("deep", deep), add("extra", extra), add("lib", lib), add("another", jarOf(`{"id":"more","environment":"client"}`))}
 	if err := p.Fetch(context.Background(), s, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +254,7 @@ func TestPackMarksWrong(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if got != "deep lib main " || p.Players != 5 {
+	if got != "deep lib main " || p.Players != 6 {
 		t.Errorf("%s, left out %d", got, p.Players)
 	}
 }

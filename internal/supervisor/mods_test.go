@@ -113,6 +113,25 @@ func TestWithPack(t *testing.T) {
 		t.Fatal(list(two))
 	}
 
+	// Mods that were there by themselves, or that another modpack has, outlive this one.
+	mine := []store.Mod{{Project: "mon", Off: true}, {Project: "map"}}
+	other := &store.Pack{Project: "other", Number: "9"}
+	both := withPack(mine, &fetch.Pack{Ref: *other, Mods: []store.Mod{{Project: "map", Pack: other}, {Project: "x", Pack: other}}})
+	both = withPack(both, &fetch.Pack{Ref: *ref, Mods: []store.Mod{{Project: "mon", Pack: ref}, {Project: "map", Pack: ref}, {Project: "x", Pack: ref}}})
+	if list(both) != "mon1 map1 x1 " { // and mon was turned on, as the others may need it
+		t.Error(list(both))
+	}
+	both = withPack(both, &fetch.Pack{Ref: *newer, Mods: []store.Mod{{Project: "map", Pack: newer}, {Project: "x", Pack: newer}}})
+	if list(both) != "mon map2 x2 " || len(store.PacksIn(both)) != 2 {
+		t.Error(list(both))
+	}
+	if both = dropUnneeded(freePack(both, "pack")); list(both) != "mon map9 x9 " {
+		t.Error(list(both))
+	}
+	if both = dropUnneeded(freePack(both, "other")); list(both) != "mon map " {
+		t.Error(list(both))
+	}
+
 	sv := newSupervisor(store.Store{Root: t.TempDir()}, nil)
 	sv.store.CreateWorldWith(store.World{Name: "F", Version: "1.21.1", Fabric: "0.20.1"}, nil)
 	sv.store.SaveMods("F", one)

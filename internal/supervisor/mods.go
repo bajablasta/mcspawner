@@ -60,6 +60,7 @@ func indexMod(mods []store.Mod, project string) int {
 
 // addMod adds a mod and whatever it needs, or moves it to another version.
 func (sv *supervisor) addMod(name, project, version string) (string, error) {
+	fabric := ""
 	return sv.changeMods(name, func(ctx context.Context, w store.World, mods []store.Mod, report fetch.Progress) ([]store.Mod, string, error) {
 		report("Looking up the mod")
 		p, err := fetch.PlanMod(ctx, mods, project, version, w.Version)
@@ -70,6 +71,14 @@ func (sv *supervisor) addMod(name, project, version string) (string, error) {
 		if err := fetch.EnsureMods(ctx, sv.store, add, report); err != nil {
 			return nil, "", err
 		}
+		if need := fetch.NeedsLoader(sv.store, add); fetch.NewerLoader(need, w.Fabric) {
+			if fabric, err = fetch.LatestFabric(ctx, w.Version); err != nil {
+				return nil, "", err
+			}
+			if fetch.NewerLoader(need, fabric) {
+				return nil, "", fmt.Errorf("%s needs Fabric %s, which isn't out yet", p.Mod.Title, need)
+			}
+		}
 		msg := "Added " + p.Mod.Title + " " + p.Mod.Number
 		var extra []string
 		for i, m := range add {
@@ -77,7 +86,9 @@ func (sv *supervisor) addMod(name, project, version string) (string, error) {
 				extra = append(extra, m.Title)
 			}
 			if at := indexMod(mods, m.Project); at >= 0 {
-				m.Pack = mods[at].Pack
+				had := mods[at]
+				m.Pack, m.Also, m.Mine = had.Pack, had.Also, had.Mine
+				m.Moved = had.Pack != nil && (had.Moved || had.Version != m.Version)
 				mods[at] = m
 			} else {
 				mods = append(mods, m)
@@ -90,7 +101,15 @@ func (sv *supervisor) addMod(name, project, version string) (string, error) {
 		if len(p.Missing) > 0 {
 			msg += ". It also needs " + strings.Join(p.Missing, ", ") + ", which you have to add yourself"
 		}
+		if fabric != "" {
+			msg += ". Fabric was updated to " + fabric + " for it"
+		}
 		return mods, msg, nil
+	}, func(w store.World) error {
+		if fabric == "" {
+			return nil
+		}
+		return sv.store.SetFabric(w.Name, fabric)
 	})
 }
 
@@ -109,33 +128,45 @@ func (sv *supervisor) removeMod(name, project string) (string, error) {
 }
 
 func findPack(mods []store.Mod, project string) *store.Pack {
-	for _, m := range mods {
-		if m.Pack != nil && m.Pack.Project == project {
-			return m.Pack
+	for _, p := range store.PacksIn(mods) {
+		if p.Project == project {
+			return &p
 		}
 	}
 	return nil
 }
 
-// freePack leaves a modpack's mods to dropUnneeded, which keeps the ones that
-// mods from elsewhere can't do without.
+// freePack takes a modpack's name off its mods. Ones that another modpack has
+// or that somebody added stay theirs. The rest are left to dropUnneeded, which
+// keeps those that mods from elsewhere can't do without.
 func freePack(mods []store.Mod, project string) []store.Mod {
 	mods = slices.Clone(mods)
 	for i, m := range mods {
-		if m.Pack != nil && m.Pack.Project == project {
-			mods[i].Pack, mods[i].Auto = nil, true
+		if !m.InPack(project) {
+			continue
+		}
+		others := slices.DeleteFunc(m.Packs(), func(p store.Pack) bool { return p.Project == project })
+		if len(others) > 0 {
+			mods[i].Pack, mods[i].Also = &others[0], others[1:]
+		} else {
+			mods[i].Pack, mods[i].Also, mods[i].Moved = nil, nil, false
+			mods[i].Auto, mods[i].Mine = !m.Mine, false
 		}
 	}
 	return mods
 }
 
 // withPack puts a modpack's mods in a list, in place of another version of the
-// same modpack. Ones that were turned off stay off.
+// same modpack. Its mods that were turned off stay off, but one that was off
+// before the modpack came is turned on, since the others may need it.
 func withPack(mods []store.Mod, p *fetch.Pack) []store.Mod {
+	before := mods
 	mods = freePack(mods, p.Ref.Project)
 	for _, m := range p.Mods {
 		if at := indexMod(mods, m.Project); at >= 0 {
-			m.Off = mods[at].Off
+			had, was := mods[at], before[at]
+			m.Off = was.Off && was.InPack(p.Ref.Project)
+			m.Also, m.Mine = had.Packs(), had.Mine || had.Pack == nil && !had.Auto
 			mods[at] = m
 		} else {
 			mods = append(mods, m)
@@ -200,7 +231,16 @@ func (sv *supervisor) createPack(r Request) (string, error) {
 	if err := p.Fetch(ctx, sv.store, s.setTask); err != nil {
 		return "", err
 	}
-	w := store.World{Name: r.World, Version: p.Game, Fabric: p.Loader, MemoryMB: r.MemoryMB}
+	// The newest Fabric runs mods made for older ones, but not the other way
+	// round, and more mods may be added later.
+	fabric, err := fetch.LatestFabric(ctx, p.Game)
+	if err != nil {
+		return "", err
+	}
+	if fetch.NewerLoader(p.Loader, fabric) {
+		fabric = p.Loader
+	}
+	w := store.World{Name: r.World, Version: p.Game, Fabric: fabric, MemoryMB: r.MemoryMB}
 	return "Created " + r.World + ". " + packAdded(p), sv.store.CreatePackWorld(w, r.Props, p.Mods, p.Files)
 }
 

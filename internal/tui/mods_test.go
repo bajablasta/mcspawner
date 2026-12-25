@@ -128,6 +128,20 @@ func TestLateLookup(t *testing.T) {
 	}
 }
 
+// Nor may one kind of lookup answer another's list.
+func TestLateVersions(t *testing.T) {
+	m := modded(t)
+	m.store.CreateWorld("V", "26.4.1")
+	m.pickVersion(versionPicker{world: "V", back: (*model).goHome})
+	old := m.lookup
+	m.look("search", "", (*model).goHome, nil)
+	m.Update(versionsMsg{id: old, world: "V"})
+	m.Update(releasesMsg{id: old, show: func(m *model, _, _ []string) { m.pick("versions", nil) }})
+	if m.list.title != "search" || !m.list.loading {
+		t.Fatal(m.list.title)
+	}
+}
+
 func TestRemoveMod(t *testing.T) {
 	m := modded(t)
 	m.mod("Mon", "api")

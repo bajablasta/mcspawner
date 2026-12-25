@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -34,7 +35,35 @@ type Mod struct {
 	Breaks  []string `json:"breaks,omitempty"` // and those it doesn't work with
 	Auto    bool     `json:"auto,omitempty"`   // only here because another mod needs it
 	Off     bool     `json:"off,omitempty"`
-	Pack    *Pack    `json:"pack,omitempty"` // the modpack it came with, if any
+	Pack    *Pack    `json:"pack,omitempty"`  // the modpack it came with, if any
+	Also    []Pack   `json:"also,omitempty"`  // other modpacks that have it too
+	Mine    bool     `json:"mine,omitempty"`  // somebody added it by itself before a modpack brought it
+	Moved   bool     `json:"moved,omitempty"` // its version was changed from the modpack's
+}
+
+// Packs lists every modpack that has this mod.
+func (m Mod) Packs() []Pack {
+	if m.Pack == nil {
+		return nil
+	}
+	return append([]Pack{*m.Pack}, m.Also...)
+}
+
+// InPack reports whether a modpack has this mod.
+func (m Mod) InPack(project string) bool {
+	return slices.ContainsFunc(m.Packs(), func(p Pack) bool { return p.Project == project })
+}
+
+// PacksIn lists the modpacks that a world's mods came with.
+func PacksIn(mods []Mod) (packs []Pack) {
+	for _, m := range mods {
+		for _, p := range m.Packs() {
+			if !slices.ContainsFunc(packs, func(o Pack) bool { return o.Project == p.Project }) {
+				packs = append(packs, p)
+			}
+		}
+	}
+	return packs
 }
 
 var sha512Re = regexp.MustCompile(`^[0-9a-f]{128}$`)
