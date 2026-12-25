@@ -24,6 +24,13 @@ logged() { # logged <text>, allowing the server a moment to answer
   for _ in {1..50}; do grep -qF -- "$1" "$world/logs/latest.log" && { echo "ok: $1"; return; }; sleep 0.2; done
   fail "the log never said: $1"
 }
+until_logged() { # until_logged <text> <command>, repeating it while that part of the world is still loading
+  for _ in {1..30}; do
+    "$app" say "$2"
+    for _ in {1..5}; do grep -qF -- "$1" "$world/logs/latest.log" && { echo "ok: $1"; return; }; sleep 0.2; done
+  done
+  fail "the log never said: $1"
+}
 cleanup() { "$app" stop --all >/dev/null 2>&1 || true; sleep 1; rm -rf "$root" 2>/dev/null || true; }
 trap cleanup EXIT
 
@@ -38,8 +45,8 @@ echo "-- the server runs with its mods, and keeps what's in the world"
 expect "running: Mon" "$app" start Mon
 "$app" say "scoreboard objectives add probe dummy"
 "$app" say "scoreboard players set marker probe 1"
-"$app" say "setblock 0 200 0 cobblemon:pc"
-logged "Changed the block at 0, 200, 0"
+"$app" say "forceload add 0 0" # the players' start can be far from here
+until_logged "Changed the block at 0, 200, 0" "setblock 0 200 0 cobblemon:pc"
 expect "stop Mon before" "$app" add-pack Mon $pack $new
 expect "stopped: Mon" "$app" stop
 
@@ -63,9 +70,7 @@ expect "Waystones" "$app" invite Mon
 expect "running: Mon" "$app" start Mon
 "$app" say "scoreboard players get marker probe"
 logged "marker has 1 [probe]"
-"$app" say "execute if block 0 200 0 cobblemon:pc run say the pc is still there"
-logged "the pc is still there"
-"$app" say "setblock 0 201 0 waystones:waystone"
-logged "Changed the block at 0, 201, 0"
+until_logged "the pc is still there" "execute if block 0 200 0 cobblemon:pc run say the pc is still there"
+until_logged "Changed the block at 0, 201, 0" "setblock 0 201 0 waystones:waystone"
 expect "stopped: Mon" "$app" stop
 echo "PASSED"
