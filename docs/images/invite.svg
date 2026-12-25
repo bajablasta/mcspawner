@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="549" height="602" viewBox="0 0 549 602" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="14">
+<rect x=".5" y=".5" width="548" height="601" rx="10" fill="#0d1117" stroke="#30363d"/>
+<circle cx="20" cy="18" r="6" fill="#ff5f57"/>
+<circle cx="40" cy="18" r="6" fill="#febc2e"/>
+<circle cx="60" cy="18" r="6" fill="#28c840"/>
+<text x="22.4" y="62" fill="#e6edf3" font-weight="bold" textLength="117.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Monster Island</text>
+<text x="450.8" y="62" fill="#8b949e" textLength="75.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">○ Stopped</text>
+<text x="22.4" y="82" fill="#8b949e" textLength="109.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1.21.1 Fabric</text>
+<text x="22.4" y="122" fill="#e6edf3" font-weight="bold" textLength="142.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">What players need</text>
+<text x="22.4" y="142" fill="#56d4dd" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">› Copy this message</text>
+<text x="22.4" y="182" fill="#8b949e" textLength="504.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">You still have to let them in: share this computer with them</text>
+<text x="22.4" y="202" fill="#8b949e" textLength="436.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">in Tailscale, and add them to the world&#39;s whitelist.</text>
+<text x="22.4" y="242" fill="#8b949e" textLength="327.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Join my Minecraft world: Monster Island</text>
+<text x="22.4" y="282" fill="#8b949e" textLength="495.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1. Install the modpack Cobblemon Official Modpack [Fabric],</text>
+<text x="22.4" y="302" fill="#8b949e" textLength="302.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">version 1.8.4, for Minecraft 1.21.1:</text>
+<text x="22.4" y="322" fill="#8b949e" textLength="453.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">https://modrinth.com/modpack/5FFgwNNP/version/YQpPe5Iu</text>
+<text x="22.4" y="342" fill="#8b949e" textLength="478.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">In Prism Launcher: Add Instance &gt; Modrinth, search for it</text>
+<text x="22.4" y="362" fill="#8b949e" textLength="184.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">and pick that version.</text>
+<text x="22.4" y="402" fill="#8b949e" textLength="378.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2. Add these mods, in exactly these versions:</text>
+<text x="22.4" y="422" fill="#8b949e" textLength="159.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">- Waystones 21.1.48</text>
+<text x="39.2" y="442" fill="#8b949e" textLength="420.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">https://modrinth.com/mod/LOpKHB2A/version/uapItfsF</text>
+<text x="22.4" y="482" fill="#8b949e" textLength="495.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">3. Connect to Tailscale. In Minecraft, choose Multiplayer &gt;</text>
+<text x="22.4" y="502" fill="#8b949e" textLength="176.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Add Server and enter:</text>
+<text x="22.4" y="522" fill="#8b949e" textLength="226.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">my-pc.tail1234.ts.net:25569</text>
+<text x="22.4" y="542" fill="#8b949e" textLength="428.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">If that name doesn&#39;t work, use 100.64.123.123:25569</text>
+<text x="22.4" y="582" fill="#56d4dd" textLength="42.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">enter</text>
+<text x="72.8" y="582" fill="#8b949e" textLength="50.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">choose</text>
+<text x="148.4" y="582" fill="#56d4dd" textLength="16.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">↑↓</text>
+<text x="173.6" y="582" fill="#8b949e" textLength="33.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">move</text>
+<text x="232.4" y="582" fill="#56d4dd" textLength="25.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">esc</text>
+<text x="266.0" y="582" fill="#8b949e" textLength="33.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">back</text>
+</svg>

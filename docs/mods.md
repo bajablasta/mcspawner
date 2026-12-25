@@ -13,11 +13,15 @@ Worlds can run on [Fabric](https://fabricmc.net), with mods and modpacks from
 Only the mods a server needs are added. Players install the whole modpack in their own launcher, in
 the same version.
 
+<img src="images/modpacks.svg" width="560" alt="Modpacks matching cobblemon, with the Cobblemon Official Modpack for Fabric first. The NeoForge one is listed under Not for Fabric.">
+
 ## Add single mods
 
 Choose **Fabric** as the type when you create a world, then press `m` on it to search. Whatever a mod
 needs is added along with it. From the same screen you can turn mods off, change their version or
 remove them. The world has to be stopped.
+
+<img src="images/mods.svg" width="560" alt="The mods of a world called Monster Island: a modpack, one mod added by itself, and the mods from the modpack, with one of them turned off.">
 
 **Taking a mod out can cost a world everything it added**, such as its blocks and items. A world that
 has been played is backed up first.
@@ -30,6 +34,8 @@ Press `m` and choose **What players need**. It writes a message with the modpack
 versions and the address, and copies it if your terminal allows that. `mcspawner invite "<world>"`
 prints the same message.
 
+<img src="images/invite.svg" width="560" alt="The message for friends. It says which modpack and extra mod to install, with links to the exact versions, and which address to join.">
+
 You still have to share the computer with them and add them to the whitelist, as described in
 [Add a friend](playing-together.md#add-a-friend).
 
@@ -41,6 +47,8 @@ modpack and choose **Update**.
 
 If you've changed a mod's settings, in the `config` folder inside the world's folder, they're kept. If
 the modpack changed the same file too, you're asked which to use.
+
+<img src="images/keep-settings.svg" width="560" alt="A question about two settings files that changed in the world and in the modpack, with the choices Keep mine and Use the modpack's.">
 
 A world with mods stays on its Minecraft version.
 

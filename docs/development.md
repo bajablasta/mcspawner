@@ -17,7 +17,7 @@ Linux after every push, and tests the installers too.
 
 To try a build without touching your real worlds, set `MCSPAWNER_ROOT` to an empty folder.
 
-## Redraw the README's pictures
+## Redraw the pictures in the docs
 
 They're drawn from the real screens with made-up worlds. After changing how a screen looks, run
 this in Bash:

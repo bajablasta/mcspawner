@@ -13,17 +13,18 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"mcspawner/internal/fetch"
 	"mcspawner/internal/store"
 	sup "mcspawner/internal/supervisor"
 )
 
-// TestScreenshots redraws the pictures in the README from the real screens,
+// TestScreenshots redraws the pictures in the docs from the real screens,
 // using made-up worlds. It only runs when asked:
 //
 //	MCSPAWNER_SCREENSHOTS=1 go test ./internal/tui -run TestScreenshots
 func TestScreenshots(t *testing.T) {
 	if os.Getenv("MCSPAWNER_SCREENSHOTS") == "" {
-		t.Skip("set MCSPAWNER_SCREENSHOTS=1 to redraw the README's pictures")
+		t.Skip("set MCSPAWNER_SCREENSHOTS=1 to redraw the docs' pictures")
 	}
 	now := time.Now()
 	day := func(back, hour, minute int) time.Time {
@@ -70,7 +71,48 @@ func TestScreenshots(t *testing.T) {
 	settings.Update(tea.WindowSizeMsg{Width: 62, Height: 24})
 	settings.homeKey("e")
 
-	for name, m := range map[string]*model{"home": home, "console": console, "settings": settings} {
+	pack := store.Pack{Project: "5FFgwNNP", Title: "Cobblemon Official Modpack [Fabric]", Version: "YQpPe5Iu", Number: "1.8.4"}
+	modded := func(height int) *model {
+		m := mock()
+		m.away = away{ip: "100.64.123.123", name: "my-pc.tail1234.ts.net"}
+		w := store.World{Name: "Monster Island", Version: "1.21.1", Fabric: "0.20.1"}
+		if err := m.store.CreateWorldWith(w, map[string]string{"server-port": "25569"}); err != nil {
+			t.Fatal(err)
+		}
+		m.store.SaveMods(w.Name, []store.Mod{
+			{Project: "LOpKHB2A", Title: "Waystones", Number: "21.1.48", Version: "uapItfsF", Client: fetch.Required},
+			{Project: "mon", Title: "Cobblemon", Number: "1.8.4", Pack: &pack, Client: fetch.Required},
+			{Project: "emi", Title: "EMI", Number: "1.1.22", Pack: &pack, Client: fetch.Optional},
+			{Project: "lithium", Title: "Lithium", Number: "0.15.1", Pack: &pack, Client: fetch.Optional},
+			{Project: "xaero", Title: "Xaero's Minimap", Number: "off", Off: true, Pack: &pack, Client: fetch.Optional},
+		})
+		m.loadWorlds(w.Name)
+		m.Update(tea.WindowSizeMsg{Width: 62, Height: height})
+		return m
+	}
+
+	modpacks := modded(26)
+	modpacks.search = modSearch{query: "cobblemon", packs: true, found: fetch.Found{Mods: []fetch.ModInfo{
+		{Title: pack.Title, Author: "Cobblemon", About: "The official modpack of the Cobblemon mod, for Fabric!", Downloads: 11e6, Server: fetch.Required},
+		{Title: "COBBLEVERSE", Downloads: 4e6, Server: fetch.Required},
+		{Title: "Slimes Adventure", Downloads: 120e3, Server: fetch.Required},
+	}, Others: []fetch.OtherMod{{ModInfo: fetch.ModInfo{Title: "Cobblemon Official Modpack [NeoForge]", Downloads: 2e6}, Why: "not made for Fabric"}}}}
+	modpacks.foundMods()
+
+	mods := modded(32)
+	mods.modRow = 3 // the modpack
+	mods.mods("Monster Island")
+
+	invite := modded(36)
+	invite.store.Allow("Monster Island", invite.cfg.Owner, store.Player{UUID: "2", Name: "Steve"})
+	invite.invited("Monster Island")
+
+	keep := modded(24)
+	keep.packing.request.World = "Monster Island"
+	keep.settingsClash([]string{"config/cobblemon/main.json", "config/waystones-common.toml"})
+
+	for name, m := range map[string]*model{"home": home, "console": console, "settings": settings,
+		"modpacks": modpacks, "mods": mods, "invite": invite, "keep-settings": keep} {
 		out := filepath.Join("..", "..", "docs", "images", name+".svg")
 		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 			t.Fatal(err)
