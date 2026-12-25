@@ -68,3 +68,28 @@ func TestUndeleteBadBackup(t *testing.T) {
 		t.Fatal("accepted a path")
 	}
 }
+
+// Two requests for the same deleted world must not both get it.
+func TestUndeleteTwice(t *testing.T) {
+	s := Store{Root: t.TempDir()}
+	s.CreateWorld("W", "1.21")
+	write(t, filepath.Join(s.WorldDir("W"), "world", "data"), "x")
+	if err := s.Delete("W", quiet); err != nil {
+		t.Fatal(err)
+	}
+	other := false
+	err := s.Undelete("W", "Copy", func(int) {
+		if !other { // halfway through unpacking
+			other = true
+			if err := s.Undelete("W", "W", quiet); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if err == nil || s.findWorld("Copy") != "" {
+		t.Error("restored twice")
+	}
+	if b, _ := s.Backups("W"); s.findWorld("W") == "" || len(b) != 1 {
+		t.Error("the restored world lost its backups")
+	}
+}

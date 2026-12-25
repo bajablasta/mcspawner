@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -94,6 +95,17 @@ func startDetached(args ...string) error {
 	}
 	go cmd.Wait() // tidy up if it ends while we're still open
 	return nil
+}
+
+// portUser names the program that listens on a port, or returns "".
+func portUser(port string) string {
+	out, _ := exec.Command("lsof", "-nP", "-iTCP:"+port, "-sTCP:LISTEN", "-Fc").Output()
+	for line := range strings.Lines(string(out)) {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "c"); ok {
+			return name
+		}
+	}
+	return ""
 }
 
 func serverAttr() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }

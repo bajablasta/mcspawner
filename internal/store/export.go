@@ -17,7 +17,7 @@ import (
 func (s Store) ExportName(name string) string {
 	try := name
 	for i := 1; ; i++ {
-		if _, err := os.Stat(filepath.Join(SavesDir(), try)); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(SavesDir(), try)); err != nil {
 			return try
 		}
 		suffix := " server"

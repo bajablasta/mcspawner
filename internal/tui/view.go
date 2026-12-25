@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,8 +70,8 @@ func (m *model) hint() string {
 	return dim.Render(m.wrap(m.question.hint)) + "\n"
 }
 
-func (m *model) status() string {
-	switch m.state.Phase {
+func status(p sup.Phase) string {
+	switch p {
 	case sup.Running:
 		return good.Render("● Running")
 	case sup.Starting, sup.Preparing:
@@ -82,52 +84,61 @@ func (m *model) status() string {
 	return dim.Render("○ Connecting")
 }
 
-// header is the name and status line plus one line of detail.
+// header is the selected world's name and status plus one line of detail.
 func (m *model) header() string {
-	name, version := m.state.World, m.state.Version
-	if m.state.Phase == "" || m.state.Phase == sup.Stopped {
-		name, version = store.App, ""
-		if len(m.worlds) > 0 {
-			name, version = m.worlds[m.selected].Name, m.worlds[m.selected].Version
-		}
+	name, version := store.App, ""
+	if len(m.worlds) > 0 {
+		name, version = m.worlds[m.selected].Name, m.worlds[m.selected].Version
 	}
-	st := m.status()
-	name = ansi.Truncate(name, max(1, m.inner()-lipgloss.Width(st)-2), "…")
-	gap := max(2, m.inner()-lipgloss.Width(name)-lipgloss.Width(st))
+	st := m.state(m.current())
+	if st.Version != "" {
+		version = st.Version
+	}
+	right := status(st.Phase)
+	name = ansi.Truncate(name, max(1, m.inner()-lipgloss.Width(right)-2), "…")
+	gap := max(2, m.inner()-lipgloss.Width(name)-lipgloss.Width(right))
 	parts := []string{}
 	if version != "" {
 		parts = append(parts, version)
 	}
-	switch m.state.Phase {
+	switch st.Phase {
 	case sup.Running:
-		parts = append(parts, "up "+uptime(time.Since(m.state.StartedAt)))
-		if !m.state.Reattached {
-			parts = append(parts, players(len(m.state.Players)))
+		parts = append(parts, "up "+uptime(time.Since(st.StartedAt)))
+		if !st.Reattached {
+			parts = append(parts, players(len(st.Players)))
 		}
-		if m.state.MemoryBytes > 0 {
-			parts = append(parts, fmt.Sprintf("%.1f GB", float64(m.state.MemoryBytes)/(1<<30)))
+		if st.MemoryBytes > 0 {
+			parts = append(parts, fmt.Sprintf("%.1f GB", float64(st.MemoryBytes)/(1<<30)))
 		}
 	case sup.Preparing, sup.Starting, sup.Stopping:
-		parts = append(parts, m.state.Detail)
+		parts = append(parts, st.Detail)
 	}
-	return bold.Render(name) + strings.Repeat(" ", gap) + st + "\n" + dim.Render(strings.Join(parts, " · ")) + "\n"
+	return bold.Render(name) + strings.Repeat(" ", gap) + right + "\n" + dim.Render(strings.Join(parts, " · ")) + "\n"
 }
 
 func (m *model) homeView() string {
 	var b strings.Builder
 	b.WriteString(m.header() + "\n")
-	if m.state.Phase == sup.Running {
-		port := m.store.Property(m.state.World, "server-port", "25565")
+	st := m.state(m.current())
+	if len(m.worlds) > 0 {
+		// Shown while it's stopped too, since a world's address never changes.
+		port, version := st.Port, st.Version
+		if port == 0 {
+			port = m.worlds[m.selected].Port // never read files here: drawing happens all the time
+		}
+		if version == "" {
+			version = m.worlds[m.selected].Version
+		}
 		suffix := ""
-		if port != "25565" {
-			suffix = ":" + port
+		if port != store.FirstPort && port != 0 {
+			suffix = fmt.Sprintf(":%d", port)
 		}
 		b.WriteString(dim.Render("Join here  ") + accent.Render("localhost"+suffix) + "\n")
 		if m.away != "" {
 			b.WriteString(dim.Render("Join away  ") + accent.Render(m.away+suffix) + "\n")
 		}
-		b.WriteString(dim.Render("Play with  ") + "Minecraft " + m.state.Version + "\n")
-		if m.state.Reattached {
+		b.WriteString(dim.Render("Play with  ") + "Minecraft " + version + "\n")
+		if st.Reattached {
 			b.WriteString("\n" + dim.Render(m.wrap("Reconnected to a server that was already running. Restart it to use the console.")) + "\n")
 		}
 		b.WriteString("\n")
@@ -145,7 +156,7 @@ func (m *model) homeView() string {
 		b.WriteString(n + "\n\n")
 	}
 	var keys []string
-	switch m.state.Phase {
+	switch st.Phase {
 	case sup.Running, sup.Starting:
 		keys = append(keys, "s", "stop", "r", "restart")
 	case sup.Preparing:
@@ -155,12 +166,8 @@ func (m *model) homeView() string {
 			keys = append(keys, "s", "start")
 		}
 	}
-	if m.canSwitch() {
-		keys = append(keys, "enter", "switch")
-	}
-	keys = append(keys, "c", "console")
 	if len(m.worlds) > 0 {
-		keys = append(keys, "b", "backups", "e", "settings", "x", "export")
+		keys = append(keys, "c", "console", "b", "backups", "e", "settings", "x", "export")
 	}
 	keys = append(keys, "n", "add world", "?", "more", "q", "quit")
 	b.WriteString(m.keys(keys...))
@@ -170,8 +177,9 @@ func (m *model) homeView() string {
 // newerNote mentions a newer release for the world in the header. It never
 // asks for anything; updating stays in settings.
 func (m *model) newerNote() string {
-	version := m.state.Version
-	if m.state.Phase == "" || m.state.Phase == sup.Stopped {
+	st := m.state(m.current())
+	version := st.Version
+	if st.Phase == "" || st.Phase == sup.Stopped {
 		if len(m.worlds) == 0 || m.worlds[m.selected].LastPlayed.IsZero() {
 			return "" // nothing to update yet
 		}
@@ -184,21 +192,28 @@ func (m *model) newerNote() string {
 	return warn.Render("↑ Minecraft " + id + " is available")
 }
 
-// worldRows shows each world's version and when it was last played. The active
-// world shows what it's doing instead.
+// worldRows shows each world's version and when it was last played, or what
+// it's doing if it's running.
 func (m *model) worldRows() string {
 	when := make([]string, len(m.worlds))
 	name, version, last := 0, 0, 0
 	for i, w := range m.worlds {
+		st := m.state(w.Name)
 		switch {
-		case w.Name == m.state.World && m.state.Phase != sup.Stopped && m.state.Phase != "":
-			when[i] = string(m.state.Phase)
+		case st.Phase == sup.Running && len(st.Players) > 0:
+			when[i] = "running · " + players(len(st.Players))
+		case !m.stopped(w.Name):
+			when[i] = string(st.Phase)
+		case st.Task != "":
+			when[i] = "busy"
+		case st.Error != "":
+			when[i] = "problem"
 		case w.LastPlayed.IsZero():
 			when[i] = "not played"
 		default:
 			when[i] = shortTime(w.LastPlayed)
 		}
-		name, version, last = max(name, len(w.Name)), max(version, len(w.Version)), max(last, len(when[i]))
+		name, version, last = max(name, len(w.Name)), max(version, len(w.Version)), max(last, lipgloss.Width(when[i]))
 	}
 	gap := "  "
 	if 6+name+version+last <= m.inner() {
@@ -218,8 +233,12 @@ func (m *model) worldRows() string {
 			b.WriteString("  " + label)
 		}
 		style := dim
-		if w.Name == m.state.World && m.state.Phase != sup.Stopped {
+		if st := m.state(w.Name); st.Phase == sup.Running {
 			style = good
+		} else if !m.stopped(w.Name) || st.Task != "" {
+			style = warn
+		} else if st.Error != "" {
+			style = danger
 		}
 		b.WriteString("  " + dim.Render(fmt.Sprintf("%-*s", version, w.Version)) + gap + style.Render(when[i]) + "\n")
 	}
@@ -233,42 +252,52 @@ func (m *model) moreView() string {
 	}
 	s := m.header() + "\n" + dim.Render("Username  ") + owner + "\n" + dim.Render("Files     ") + m.store.Root + "\n\n"
 	keys := []string{"u", "change username"}
-	if m.state.PID != 0 {
+	if m.state(m.current()).PID != 0 {
 		keys = append(keys, "f", "force stop")
 	}
 	return s + m.keys(append(keys, "esc", "back")...) + "\n\n" +
-		dim.Render(m.wrap("Quitting leaves the server running."))
+		dim.Render(m.wrap("Quitting leaves your worlds running."))
 }
 
 func (m *model) consoleView() string {
 	m.resize()
-	name := m.state.World
-	if name == "" {
-		name = "Console"
-	}
-	gap := max(2, m.width-2-lipgloss.Width(name)-lipgloss.Width(m.status()))
-	s := bold.Render(name) + strings.Repeat(" ", gap) + m.status() + "\n"
+	right := status(m.state(m.watching).Phase)
+	gap := max(2, m.width-2-lipgloss.Width(m.watching)-lipgloss.Width(right))
+	s := bold.Render(m.watching) + strings.Repeat(" ", gap) + right + "\n"
 	s += m.view.View() + "\n"
 	s += m.noticeLine() + "\n"
 	return s + m.input.View() + "\n" + m.keys("enter", "send", "↑↓", "scroll", "esc", "back")
 }
 
-// noticeLine shows the latest problem, whichever side it came from.
+// noticeLine shows the latest problem, whichever side it came from. Work on
+// another world shows up when there's nothing to say about the selected one.
 func (m *model) noticeLine() string {
+	name := m.current()
+	if m.screen == console {
+		name = m.watching
+	}
+	st := m.state(name)
+	other := ""
+	for _, key := range slices.Sorted(maps.Keys(m.states)) {
+		if t := m.states[key].Task; other == "" {
+			other = t
+		}
+	}
 	switch {
 	case m.notice != "" && m.bad:
 		return danger.Render(m.wrap(m.notice))
-	case m.state.Task != "":
-		return warn.Render(m.wrap(m.state.Task))
+	case st.Task != "":
+		return warn.Render(m.wrap(st.Task))
 	case m.notice != "":
 		return dim.Render(m.wrap(m.notice))
-	case m.state.Error != "":
-		return danger.Render(m.wrap(m.state.Error))
-	case m.state.Phase == sup.Stopping && time.Since(m.state.StoppingAt) > time.Minute:
+	case st.Error != "":
+		return danger.Render(m.wrap(st.Error))
+	case st.Phase == sup.Stopping && time.Since(st.StoppingAt) > time.Minute:
 		return warn.Render(m.wrap("Still saving. If it's stuck, press ? to force stop."))
-	}
-	if m.state.NeedsRestart {
-		return warn.Render(m.wrap("Restart " + m.state.World + " to apply its new settings."))
+	case st.NeedsRestart:
+		return warn.Render(m.wrap("Restart " + st.World + " to apply its new settings."))
+	case other != "":
+		return warn.Render(m.wrap(other))
 	}
 	return ""
 }

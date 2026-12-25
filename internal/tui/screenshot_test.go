@@ -45,7 +45,9 @@ func TestScreenshots(t *testing.T) {
 			}
 			m.store.Allow(w.Name, alex, steve)
 		}
-		m.state.World, m.state.Players = "Cozy Valley", []string{"Alex", "Steve"}
+		st := m.states["shaolin"]
+		st.World, st.Players = "Cozy Valley", []string{"Alex", "Steve"}
+		m.states = map[string]sup.State{"cozy valley": st, "skyblock": {Phase: sup.Running, World: "Skyblock", Version: "26.4.1", Port: 25566, Players: []string{"Sam"}}}
 		m.Update(tea.WindowSizeMsg{Width: 62, Height: 18})
 		return m
 	}
@@ -54,7 +56,7 @@ func TestScreenshots(t *testing.T) {
 
 	console := mock()
 	console.Update(tea.WindowSizeMsg{Width: 62, Height: 16})
-	console.event(sup.Event{Reset: true, Log: []string{
+	console.event(sup.Event{World: "Cozy Valley", Reset: true, Log: []string{
 		"[19:02:11] [Server thread/INFO]: Alex joined the game",
 		"[19:02:48] [Server thread/INFO]: Steve joined the game",
 		"[19:03:05] [Server thread/INFO]: <Steve> where are you?",

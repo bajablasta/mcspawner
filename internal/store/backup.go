@@ -21,7 +21,7 @@ const (
 // Backup kinds say why a backup was made. They are part of the file name.
 const (
 	Manual        = "manual"
-	BeforeSwitch  = "switch"
+	BeforeSwitch  = "switch" // only made by older builds
 	BeforeRestore = "before-restore"
 	BeforeUpdate  = "before-update"
 	BeforeDelete  = "deleted"
@@ -171,14 +171,34 @@ func (s Store) Restore(name, file string, progress func(int)) error {
 	if err := os.RemoveAll(old); err != nil {
 		return err
 	}
-	if err := os.Rename(s.WorldDir(name), old); err != nil {
+	if err := s.swap(name, tmp, old); err != nil {
+		return err
+	}
+	os.RemoveAll(old) // can take a while, so not while holding the lock
+	return s.Prune(name, file)
+}
+
+// swap puts a restored world in place, and the current one in old.
+func (s Store) swap(name, tmp, old string) error {
+	placing.Lock()
+	defer placing.Unlock()
+	// Players have the current address saved, so an older one mustn't return.
+	var err error
+	if s.readProps(name)[serverPort] != "" {
+		err = setPort(tmp, s.Port(name))
+	} else {
+		err = s.keepPort(name, tmp) // the settings file is damaged, so the backup knows best
+	}
+	if err != nil {
+		return err
+	}
+	if err := rename(s.WorldDir(name), old); err != nil {
 		return fmt.Errorf("the world's files are in use, so nothing was changed: %w", err)
 	}
-	if err := os.Rename(tmp, s.WorldDir(name)); err != nil {
-		return errors.Join(err, os.Rename(old, s.WorldDir(name)))
+	if err := rename(tmp, s.WorldDir(name)); err != nil {
+		return errors.Join(err, rename(old, s.WorldDir(name)))
 	}
-	os.RemoveAll(old)
-	return s.Prune(name, file)
+	return nil
 }
 
 func unpack(archive, dest string, progress func(int)) error {

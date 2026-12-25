@@ -6,6 +6,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // startTime is in clock ticks since boot. Finished processes that haven't been
@@ -21,6 +23,15 @@ func startTime(pid int) (int64, error) {
 		return 0, errors.New("process has ended")
 	}
 	return strconv.ParseInt(f[19], 10, 64)
+}
+
+// TotalMemory is how much this computer has, or 0 if that can't be told.
+func TotalMemory() uint64 {
+	var info unix.Sysinfo_t
+	if unix.Sysinfo(&info) != nil {
+		return 0
+	}
+	return uint64(info.Totalram) * uint64(info.Unit)
 }
 
 func (p *process) memory() uint64 {

@@ -1,4 +1,4 @@
-// mcspawner manages a Minecraft server on this computer.
+// mcspawner manages Minecraft servers on this computer.
 package main
 
 import (
@@ -21,10 +21,11 @@ With no command, opens the interface.
 
   status                   show what's running
   start <world>            start a world and wait until it's ready
-  stop                     save and stop the server
-  restart                  save, stop and start again
-  switch <world>           stop and back up the current world, then start another
-  say <command>            send a console command
+  stop [world]             save and stop; the name is only needed if several run
+  stop --all               stop every world
+  restart [world]          save, stop and start again
+  say [--to <world>] <command>
+                           send a console command
   create <name> [version]  add a new world (latest release by default)
   saves                    list singleplayer worlds
   import <save> [version] [name]
@@ -69,18 +70,11 @@ func run(args []string) error {
 		if len(args) < 2 || len(args) > 3 {
 			return errors.New(`usage: ` + store.App + ` create "<name>" [version]`)
 		}
-		ctx := context.Background()
-		if len(args) == 3 {
-			if err := fetch.CheckVersion(ctx, args[2]); err != nil {
-				return err
-			}
-			return s.CreateWorld(args[1], args[2])
-		}
-		v, err := fetch.LatestRelease(ctx)
+		v, err := versionArg(args, 2)
 		if err != nil {
 			return err
 		}
-		return s.CreateWorld(args[1], v)
+		return control(s, supervisor.Request{Op: "create", World: args[1], Version: v}, "")
 	case "saves":
 		for _, v := range store.Saves() {
 			fmt.Printf("%s  (%s, %s)\n", v.Name, v.Info.Version, v.Info.GameMode)
@@ -89,14 +83,15 @@ func run(args []string) error {
 	case "import":
 		return importSave(s, args[1:])
 	case "switch":
-		return control(s, supervisor.Request{Op: "switch", World: rest}, supervisor.Running)
+		return errors.New("several worlds can run at once now, so just start the other one, and stop this one if you're done with it")
 	case "backup":
 		return control(s, supervisor.Request{Op: "backup", World: rest}, "")
 	case "backups":
-		if _, err := s.World(rest); err != nil {
+		w, err := s.World(rest)
+		if err != nil {
 			return err
 		}
-		list, err := s.Backups(rest)
+		list, err := s.Backups(w.Name)
 		for _, b := range list {
 			fmt.Printf("%s  %s\n", b.File, supervisor.Size(b.Size))
 		}
@@ -120,7 +115,11 @@ func run(args []string) error {
 		if len(args) < 2 || len(args) > 3 {
 			return errors.New(`usage: ` + store.App + ` undelete "<world>" ["<name>"]`)
 		}
-		return control(s, supervisor.Request{Op: "undelete", File: args[1], World: args[len(args)-1]}, "")
+		name, _, _ := strings.Cut(args[len(args)-1], "~") // see "deleted": an older world of the same name
+		if _, err := s.World(name); err == nil && len(args) == 2 {
+			return fmt.Errorf(`you already have a world called %s, so give this one a new name: `+store.App+` undelete "%s" "<name>"`, name, args[1])
+		}
+		return control(s, supervisor.Request{Op: "undelete", File: args[1], World: name}, "")
 	case "export":
 		if len(args) < 2 || len(args) > 3 {
 			return errors.New(`usage: ` + store.App + ` export "<world>" ["<name>"]`)
@@ -134,23 +133,17 @@ func run(args []string) error {
 		if len(args) < 2 || len(args) > 3 {
 			return errors.New(`usage: ` + store.App + ` update "<world>" [version]`)
 		}
-		r := supervisor.Request{Op: "update", World: args[1]}
-		if len(args) == 3 {
-			r.Version = args[2]
-		} else {
-			v, err := fetch.LatestRelease(context.Background())
-			if err != nil {
-				return err
-			}
-			r.Version = v
+		v, err := versionArg(args, 2)
+		if err != nil {
+			return err
 		}
-		return control(s, r, "")
+		return control(s, supervisor.Request{Op: "update", World: args[1], Version: v}, "")
 	case "settings":
 		w, err := s.World(rest)
 		if err != nil {
 			return err
 		}
-		list, err := s.Settings(rest)
+		list, err := s.Settings(w.Name)
 		fmt.Printf("%s=%d\n", store.Memory, w.MemoryMB)
 		for _, p := range list {
 			if store.Secret(p.Key) && p.Value != "" {
@@ -170,18 +163,28 @@ func run(args []string) error {
 		}
 		return control(s, supervisor.Request{Op: args[0], World: args[1], Value: args[2]}, "")
 	case "status":
-		return control(s, supervisor.Request{}, "")
+		return status(s)
 	case "start":
 		if rest == "" {
 			return errors.New("usage: " + store.App + " start <world>")
 		}
 		return control(s, supervisor.Request{Op: "start", World: rest}, supervisor.Running)
 	case "stop":
-		return control(s, supervisor.Request{Op: "stop"}, supervisor.Stopped)
+		if rest == "--all" {
+			return stopAll(s)
+		}
+		return control(s, supervisor.Request{Op: "stop", World: rest}, supervisor.Stopped)
 	case "restart":
-		return control(s, supervisor.Request{Op: "restart"}, supervisor.Running)
+		return control(s, supervisor.Request{Op: "restart", World: rest}, supervisor.Running)
 	case "say":
-		return control(s, supervisor.Request{Op: "command", Text: rest}, "")
+		r := supervisor.Request{Op: "command", Text: rest}
+		if len(args) > 1 && args[1] == "--to" {
+			if len(args) < 4 {
+				return errors.New(`usage: ` + store.App + ` say --to "<world>" <command>`)
+			}
+			r.World, r.Text = args[2], strings.Join(args[3:], " ")
+		}
+		return control(s, r, "")
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return nil
@@ -190,29 +193,33 @@ func run(args []string) error {
 	return fmt.Errorf("unknown command %q", args[0])
 }
 
-// control sends one request, then follows along until the server reaches the
+// control sends one request, then follows along until its world reaches the
 // wanted phase. With no phase it returns after the reply.
 func control(s store.Store, r supervisor.Request, want supervisor.Phase) error {
-	c, err := supervisor.Connect(s)
+	c, states, err := connect(s)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	accepted, last := false, ""
-	moved := r.Op != "restart" && r.Op != "switch" // these must leave Running before reaching it again
+	switch r.Op {
+	case "stop", "restart", "command":
+		if r.World, err = runningWorld(states, r.World); err != nil {
+			return err
+		}
+	case "start":
+		if warning := supervisor.MemoryWarning(s, states, r.World); warning != "" {
+			fmt.Fprintln(os.Stderr, "Careful: "+warning)
+		}
+	}
+	id, err := c.Send(r)
+	if err != nil {
+		return err
+	}
+	last := ""
+	moved := r.Op != "restart" // it must leave Running before reaching it again
 	for ev := range c.Events {
 		switch {
-		case ev.State != nil && !accepted && r.Op == "":
-			printState(*ev.State)
-			return nil
-		case ev.State != nil && !accepted && last == "":
-			last = "-"
-			if _, err := c.Send(r); err != nil {
-				return err
-			}
-			// Everything after this point is caused by the request or newer.
-			accepted = true
-		case ev.Reply != 0:
+		case ev.Reply == id:
 			if ev.Error != "" {
 				return errors.New(ev.Error)
 			}
@@ -222,7 +229,7 @@ func control(s store.Store, r supervisor.Request, want supervisor.Phase) error {
 				}
 				return nil
 			}
-		case ev.State != nil:
+		case ev.State != nil && (c.Old() || strings.EqualFold(ev.State.World, r.World)):
 			st := *ev.State
 			if st.Task != "" && st.Task != last {
 				last = st.Task
@@ -242,6 +249,9 @@ func control(s store.Store, r supervisor.Request, want supervisor.Phase) error {
 			if st.Phase == supervisor.Stopped && r.Op == "start" {
 				return errors.New("start was cancelled")
 			}
+			if st.Phase == supervisor.Stopped && r.Op == "restart" && c.Protocol == supervisor.Protocol && !st.Restarting {
+				return errors.New("the restart was cancelled")
+			}
 			if line := string(st.Phase) + ": " + st.Detail; st.Detail != "" && line != last {
 				last = line
 				fmt.Println(line)
@@ -249,6 +259,112 @@ func control(s store.Store, r supervisor.Request, want supervisor.Phase) error {
 		}
 	}
 	return errors.New("lost the connection to the supervisor")
+}
+
+// connect also returns the state of every world the supervisor knows about.
+func connect(s store.Store) (*supervisor.Client, []supervisor.State, error) {
+	c, err := supervisor.Connect(s)
+	if err != nil {
+		return nil, nil, err
+	}
+	var states []supervisor.State
+	for ev := range c.Events {
+		if ev.State != nil {
+			states = append(states, *ev.State)
+		}
+		if ev.Ready {
+			return c, states, nil
+		}
+	}
+	return nil, nil, errors.New("lost the connection to the supervisor")
+}
+
+func running(states []supervisor.State) (names []string) {
+	for _, st := range states {
+		if st.Phase != supervisor.Stopped {
+			names = append(names, st.World)
+		}
+	}
+	return names
+}
+
+// runningWorld checks a name, or finds the one that's meant if none is given.
+func runningWorld(states []supervisor.State, name string) (string, error) {
+	names := running(states)
+	for _, n := range names {
+		if strings.EqualFold(n, name) {
+			return n, nil
+		}
+	}
+	switch {
+	case name != "":
+		return "", fmt.Errorf("%s isn't running", name)
+	case len(names) == 0:
+		return "", errors.New("nothing is running")
+	case len(names) > 1:
+		return "", errors.New("several worlds are running, so say which: " + strings.Join(names, ", "))
+	}
+	return names[0], nil
+}
+
+func status(s store.Store) error {
+	c, states, err := connect(s)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	any := false
+	for _, st := range states {
+		if st.Phase != supervisor.Stopped || st.Error != "" {
+			printState(st)
+			any = true
+		}
+	}
+	if !any {
+		fmt.Println("stopped")
+	}
+	return nil
+}
+
+func stopAll(s store.Store) error {
+	c, states, err := connect(s)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	waiting, asked := map[string]bool{}, map[int]string{}
+	for _, name := range running(states) {
+		id, err := c.Send(supervisor.Request{Op: "stop", World: name})
+		if err != nil {
+			return err
+		}
+		waiting[name], asked[id] = true, name
+	}
+	var errs error
+	for len(waiting) > 0 {
+		ev, ok := <-c.Events
+		if !ok {
+			return errors.New("lost the connection to the supervisor")
+		}
+		if st := ev.State; st != nil && st.Phase == supervisor.Stopped && !st.Restarting && waiting[st.World] {
+			delete(waiting, st.World)
+			printState(*st)
+		}
+		// One that had already stopped by itself isn't a problem.
+		if name := asked[ev.Reply]; ev.Error != "" && waiting[name] {
+			delete(waiting, name)
+			errs = errors.Join(errs, fmt.Errorf("%s: %s", name, ev.Error))
+		}
+	}
+	return errs
+}
+
+// versionArg is the version given at that place, or else the latest release.
+func versionArg(args []string, i int) (string, error) {
+	if len(args) > i {
+		return args[i], nil
+	}
+	return fetch.LatestRelease(context.Background())
 }
 
 func importSave(s store.Store, args []string) error {
@@ -271,26 +387,24 @@ func importSave(s store.Store, args []string) error {
 	if err := store.ValidName(name); err != nil {
 		return fmt.Errorf("world name: %w", err)
 	}
-	var version string
-	if len(args) > 1 {
-		version = args[1]
-	} else {
-		v, err := fetch.LatestRelease(context.Background())
-		if err != nil {
-			return err
-		}
-		version = v
+	version, err := versionArg(args, 1)
+	if err != nil {
+		return err
 	}
 	return control(s, supervisor.Request{Op: "import", World: name, Source: src, Version: version}, "")
 }
 
 func printState(st supervisor.State) {
 	if st.Phase == supervisor.Stopped {
-		fmt.Println("stopped")
+		fmt.Println("stopped: " + st.World)
 		if st.Error != "" {
 			fmt.Println(st.Error)
 		}
 		return
 	}
-	fmt.Printf("%s: %s (%s), pid %d, %d players, %d MB\n", st.Phase, st.World, st.Version, st.PID, len(st.Players), st.MemoryBytes>>20)
+	port := ""
+	if st.Port != 0 { // older builds don't say
+		port = fmt.Sprintf("port %d, ", st.Port)
+	}
+	fmt.Printf("%s: %s (%s), %spid %d, %d players, %d MB\n", st.Phase, st.World, st.Version, port, st.PID, len(st.Players), st.MemoryBytes>>20)
 }

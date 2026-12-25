@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -25,6 +26,7 @@ var (
 	procAttachConsole = kernel32.NewProc("AttachConsole")
 	procFreeConsole   = kernel32.NewProc("FreeConsole")
 	procSetHandler    = kernel32.NewProc("SetConsoleCtrlHandler")
+	procGlobalMemory  = kernel32.NewProc("GlobalMemoryStatusEx")
 	procMemoryInfo    = kernel32.NewProc("K32GetProcessMemoryInfo")
 )
 
@@ -54,6 +56,51 @@ func listen(s store.Store) (net.Listener, error) {
 		return nil, errAlreadyServing
 	}
 	return l, err
+}
+
+// TotalMemory is how much this computer has, or 0 if that can't be told.
+func TotalMemory() uint64 {
+	var m struct {
+		length, load uint32
+		total        uint64
+		rest         [6]uint64
+	}
+	m.length = uint32(unsafe.Sizeof(m))
+	if r, _, _ := procGlobalMemory.Call(uintptr(unsafe.Pointer(&m))); r == 0 {
+		return 0
+	}
+	return m.total
+}
+
+// portUser names the program that listens on a port, or returns "".
+func portUser(port string) string {
+	cmd := exec.Command("netstat", "-ano", "-p", "TCP")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, _ := cmd.Output()
+	for line := range strings.Lines(string(out)) {
+		// Protocol, local address, remote address, state, process. Only a
+		// listener has port 0 at the other end; the state is translated.
+		f := strings.Fields(line)
+		if len(f) < 5 || !strings.HasSuffix(f[1], ":"+port) || !strings.HasSuffix(f[2], ":0") {
+			continue
+		}
+		pid, err := strconv.ParseUint(f[len(f)-1], 10, 32)
+		if err != nil {
+			continue
+		}
+		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+		if err != nil {
+			return ""
+		}
+		defer windows.CloseHandle(h)
+		buf := make([]uint16, 1024)
+		n := uint32(len(buf))
+		if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) != nil {
+			return ""
+		}
+		return filepath.Base(windows.UTF16ToString(buf[:n]))
+	}
+	return ""
 }
 
 // serverAttr gives the server a hidden console of its own.

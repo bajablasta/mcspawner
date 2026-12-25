@@ -2,6 +2,9 @@ package tui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,9 +24,11 @@ func phone(t *testing.T) *model {
 	m := &model{store: store.Store{Root: t.TempDir()}, input: textinput.New(), view: viewport.New(), away: "100.64.123.123"}
 	m.view.SoftWrap = true
 	m.worlds = []store.World{{Name: "Shaolin", Version: "26.4.1"}, {Name: "A really quite long world name", Version: "26.4-snapshot-6"}}
-	m.state = sup.State{Phase: sup.Running, World: "Shaolin", Version: "26.4.1", PID: 1, Players: []string{"Alice"}, StartedAt: time.Now().Add(-134 * time.Minute), MemoryBytes: 3 << 30}
+	m.event(sup.Event{Protocol: 1})
+	m.states["shaolin"] = sup.State{Phase: sup.Running, World: "Shaolin", Version: "26.4.1", Port: 25565, PID: 1, Players: []string{"Alice"}, StartedAt: time.Now().Add(-134 * time.Minute), MemoryBytes: 3 << 30}
 	m.Update(tea.WindowSizeMsg{Width: 36, Height: 24})
-	m.event(sup.Event{Log: []string{strings.Repeat("long log line ", 8)}})
+	m.event(sup.Event{Ready: true})
+	m.event(sup.Event{World: "Shaolin", Log: []string{strings.Repeat("long log line ", 8)}})
 	return m
 }
 
@@ -33,8 +38,15 @@ func TestFitsPhone(t *testing.T) {
 		open func(m *model)
 		want []string
 	}{
-		"home":   {func(m *model) {}, []string{"Running", "1 player", "localhost", "stop", "restart", "console", "backups", "settings", "export", "add world", "more", "quit"}},
-		"switch": {func(m *model) { m.selected = 1; m.homeKey("enter") }, []string{"Switch from Shaolin?", "yes"}},
+		"home":          {func(m *model) {}, []string{"Running", "1 player", "localhost", "stop", "restart", "console", "backups", "settings", "export", "add world", "more", "quit"}},
+		"stopped world": {func(m *model) { m.homeKey("j") }, []string{"Stopped", "localhost", "start", "running · 1 player", "26.4-snapshot-6"}},
+		"shared port": {func(m *model) {
+			for _, w := range m.worlds {
+				m.store.CreateWorld(w.Name, w.Version)
+				os.WriteFile(filepath.Join(m.store.WorldDir(w.Name), "server.properties"), nil, 0o644)
+			}
+			m.sharedPort()
+		}, []string{"Which world keeps", "A really", "Shaolin", "running", "new ports"}},
 		"settings": {func(m *model) {
 			m.store.CreateWorld("Shaolin", "26.4.1")
 			m.homeKey("e")
@@ -225,12 +237,12 @@ func TestNewerNote(t *testing.T) {
 	m := phone(t)
 	m.catalog = fetch.Catalog{{ID: "26.6-snapshot-1"}, {ID: "26.5", Release: true}, {ID: "26.5-rc-1"}, {ID: "26.4.1", Release: true}}
 	for version, want := range map[string]string{"26.4.1": "26.5 is available", "26.5-rc-1": "26.5 is available", "26.5": "", "26.6-snapshot-1": "", "unknown": ""} {
-		m.state.Version = version
+		m.states["shaolin"] = sup.State{Phase: sup.Running, World: "Shaolin", Version: version}
 		if got := ansi.Strip(m.newerNote()); want == "" && got != "" || !strings.Contains(got, want) {
 			t.Errorf("%s: %q", version, got)
 		}
 	}
-	m.state.Version, m.catalog = "26.4.1", nil // offline
+	m.catalog = nil // offline
 	if m.newerNote() != "" {
 		t.Error("note without a catalog")
 	}
@@ -273,13 +285,12 @@ func TestVersionToggle(t *testing.T) {
 
 func TestDeleteNeedsTheName(t *testing.T) {
 	m := phone(t)
-	m.state = sup.State{Phase: sup.Running, World: "Shaolin"}
 	m.store.CreateWorld("Shaolin", "26.4.1")
 	m.deleteWorld("Shaolin")
 	if m.screen != pick || !m.bad {
 		t.Fatal("offered to delete a running world")
 	}
-	m.state.Phase = sup.Stopped
+	m.event(sup.Event{State: &sup.State{Phase: sup.Stopped, World: "Shaolin"}})
 	m.deleteWorld("Shaolin")
 	m.input.SetValue("Shaolim")
 	m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -329,5 +340,172 @@ func TestAllSettingsOffersChoices(t *testing.T) {
 		if m.screen != confirm {
 			t.Errorf("turned off %s without asking", key)
 		}
+	}
+}
+
+// With several worlds running, keys and the console belong to the selected one.
+func TestSeveralRunning(t *testing.T) {
+	m := phone(t)
+	m.worlds = nil
+	for _, w := range []string{"Shaolin", "Skyblock", "Third"} {
+		if err := m.store.CreateWorld(w, "26.4.1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.loadWorlds("Shaolin")
+	m.event(sup.Event{State: &sup.State{Phase: sup.Running, World: "Skyblock", Version: "26.4.1", Port: 25566, Players: []string{"Bob", "Cy"}, StartedAt: time.Now()}})
+	m.event(sup.Event{World: "Skyblock", Log: []string{"hello from skyblock"}})
+	if m.current() != "Shaolin" {
+		t.Fatal("another world starting moved the selection")
+	}
+	show := func() string { return ansi.Strip(m.View().Content) }
+	m.homeKey("j")
+	out := show()
+	t.Log("\n" + out)
+	for _, w := range []string{"localhost:25566", "100.64.123.123:25566", "running · 2 players", "running · 1 player", "not played"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing %q", w)
+		}
+	}
+	m.homeKey("c")
+	if out := show(); !strings.Contains(out, "hello from skyblock") || strings.Contains(out, "long log line") {
+		t.Error("wrong console:\n" + out)
+	}
+	m.event(sup.Event{World: "Shaolin", Log: []string{"not for you"}})
+	if strings.Contains(show(), "not for you") {
+		t.Error("consoles got mixed up")
+	}
+	m.key(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m.homeKey("s")
+	if m.question.title != "Stop Skyblock?" {
+		t.Errorf("asked %q", m.question.title)
+	}
+	m.key(tea.KeyPressMsg{Code: 'n', Text: "n"})
+
+	// A changed port only counts after a restart, so keep showing the real one.
+	m.store.Set("Skyblock", "server-port", "30000")
+	if !strings.Contains(show(), "localhost:25566") {
+		t.Error("shows an address that doesn't work yet")
+	}
+	m.settings("Skyblock")
+	i := slices.IndexFunc(m.list.items, func(it item) bool { return it.label == "Port" })
+	if i < 0 || m.list.items[i].detail != "30000" {
+		t.Fatal("no port in settings")
+	}
+	m.apply(m.worldForm("Skyblock", func(*model) {}), "server-port", "30001")
+	if m.screen != confirm {
+		t.Error("changed the port without asking")
+	}
+}
+
+// The question about shared ports waits for the home screen instead of getting
+// lost, and comes back if there's another port to sort out.
+func TestSharedPortIsAsked(t *testing.T) {
+	m := phone(t)
+	for name, port := range map[string]string{"A": "25565", "B": "25565", "C": "25570", "D": "25570"} {
+		m.store.CreateWorld(name, "26.4.1")
+		os.WriteFile(filepath.Join(m.store.WorldDir(name), "server.properties"), []byte("server-port="+port+"\n"), 0o644)
+	}
+	m.askOwner()
+	m.Update(tickMsg{})
+	if m.screen != ask {
+		t.Fatal("interrupted another question")
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.screen != pick || m.list.title != "Which world keeps port 25565?" {
+		t.Fatalf("%d %q", m.screen, m.list.title)
+	}
+	m.store.SeparatePorts("A")
+	m.goHome()
+	m.separate = 7
+	m.Update(eventMsg{event: sup.Event{Reply: 7, Message: "done"}})
+	if m.screen != pick || m.list.title != "Which world keeps port 25570?" {
+		t.Fatalf("%d %q", m.screen, m.list.title)
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m.Update(tickMsg{})
+	if m.screen != home {
+		t.Fatal("keeps asking after esc")
+	}
+}
+
+func TestReconnecting(t *testing.T) {
+	m := phone(t)
+	m.event(sup.Event{Protocol: 1})
+	if out := ansi.Strip(m.View().Content); strings.Contains(out, "Stopped") || !strings.Contains(out, "Connecting") {
+		t.Fatal(out)
+	}
+}
+
+// Something finishing elsewhere mustn't change which console is open.
+func TestConsoleStaysOnItsWorld(t *testing.T) {
+	m := phone(t)
+	m.store.CreateWorld("Shaolin", "26.4.1")
+	m.store.CreateWorld("New", "26.4.1")
+	m.loadWorlds("Shaolin")
+	m.homeKey("c")
+	m.selectNext = "New"
+	m.event(sup.Event{State: &sup.State{Phase: sup.Stopped, World: "New", Task: "Importing New"}})
+	m.event(sup.Event{State: &sup.State{Phase: sup.Stopped, World: "New"}})
+	m.event(sup.Event{State: &sup.State{Phase: sup.Stopped, World: "Shaolin", Error: "it crashed"}})
+	if out := ansi.Strip(m.View().Content); m.current() != "Shaolin" || !strings.Contains(out, "it crashed") {
+		t.Fatalf("on %s:\n%s", m.current(), out)
+	}
+}
+
+func TestFailedCreateKeepsDraft(t *testing.T) {
+	m := phone(t)
+	m.startDraft("Fresh", "26.4.1")
+	m.setDraft("level-seed", "7")
+	m.create() // not connected
+	if m.screen != pick || m.list.title != "New world: Fresh" || m.notice == "" {
+		t.Fatalf("%d %q %q", m.screen, m.list.title, m.notice)
+	}
+	m.goHome()
+	m.creating, m.busy = 3, true
+	m.event(sup.Event{Reply: 3, Error: "no internet"})
+	if m.busy || m.screen != pick || m.draft.props["level-seed"] != "7" || m.notice != "no internet" {
+		t.Fatalf("%v %d %q", m.busy, m.screen, m.notice)
+	}
+}
+
+func TestStoppedConsoleSendsNothing(t *testing.T) {
+	m := phone(t)
+	m.homeKey("j")
+	m.homeKey("c")
+	m.input.SetValue("stop")
+	m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !m.bad || !strings.Contains(m.notice, "isn't running") || m.input.Value() != "stop" {
+		t.Fatalf("%q", m.notice)
+	}
+}
+
+func TestBadPortIsRefusedAtOnce(t *testing.T) {
+	m := phone(t)
+	m.store.CreateWorld("Shaolin", "26.4.1")
+	m.apply(m.worldForm("Shaolin", func(*model) {}), "server-port", "")
+	if m.screen == confirm || !m.bad {
+		t.Fatal("asked to confirm an empty port")
+	}
+}
+
+func TestDamagedWorldStaysListed(t *testing.T) {
+	m := phone(t) // its worlds aren't on disk
+	m.loadWorlds("")
+	if m.current() != "Shaolin" {
+		t.Fatal("can't select a running world to stop it")
+	}
+}
+
+// Another window or a command may change a stopped world's port.
+func TestPortChangedElsewhere(t *testing.T) {
+	m := phone(t)
+	m.store.CreateWorld("A", "26.4.1")
+	m.states = map[string]sup.State{}
+	m.loadWorlds("A")
+	m.store.Set("A", "server-port", "25580")
+	m.event(sup.Event{Reload: true})
+	if out := ansi.Strip(m.View().Content); !strings.Contains(out, "localhost:25580") {
+		t.Fatal(out)
 	}
 }

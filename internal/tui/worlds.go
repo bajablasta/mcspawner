@@ -276,7 +276,7 @@ func (m *model) backups() {
 }
 
 func (m *model) confirmRestore(name, file, when string) {
-	if m.state.World == name && m.state.Phase != sup.Stopped {
+	if !m.stopped(name) {
 		m.say("Stop "+name+" before restoring it.", true)
 		return
 	}

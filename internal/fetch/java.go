@@ -27,6 +27,14 @@ func ensureJava(ctx context.Context, s store.Store, major int, report Progress) 
 	if exe := findJava(dir); exe != "" {
 		return exe, nil
 	}
+	unlock, err := lock(ctx, fmt.Sprintf("java %d", major), func() { report(fmt.Sprintf("Waiting for Java %d", major)) })
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	if exe := findJava(dir); exe != "" {
+		return exe, nil // another world got it meanwhile
+	}
 	pkg, err := findPackage(ctx, major)
 	if err != nil {
 		return "", err

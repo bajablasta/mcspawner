@@ -1,4 +1,4 @@
-// Package supervisor runs the Minecraft server in the background and lets the
+// Package supervisor runs Minecraft servers in the background and lets the
 // TUI and command line control it over a local named pipe.
 package supervisor
 
@@ -10,13 +10,17 @@ import (
 // errAlreadyServing means another supervisor looks after the same folder.
 var errAlreadyServing = errors.New("a supervisor is already running")
 
-// protocol changes whenever clients and supervisors of different builds would
+// Protocol changes whenever clients and supervisors of different builds would
 // misunderstand each other.
-const protocol = 6
+const Protocol = 8
+
+// several is the first protocol where more than one world could run.
+const several = 7
 
 // compatible is the oldest supervisor this build can still control. It matters
 // when the app is updated during a game: newer requests are refused by the old
-// supervisor, but the server can still be watched, stopped and restarted.
+// supervisor, but its one server can still be watched, stopped and restarted.
+// greet makes its events look like today's.
 const compatible = 3
 
 type Phase string
@@ -29,11 +33,12 @@ const (
 	Stopping  Phase = "stopping"
 )
 
-// State is everything a client needs to draw the current situation.
+// State is everything a client needs to draw one world's situation.
 type State struct {
 	Phase       Phase     `json:"phase"`
 	World       string    `json:"world,omitempty"`
 	Version     string    `json:"version,omitempty"`
+	Port        int       `json:"port,omitempty"` // the one in use, whatever its settings say now
 	Detail      string    `json:"detail,omitempty"`
 	Error       string    `json:"error,omitempty"`
 	Task        string    `json:"task,omitempty"` // backup, restore or import under way
@@ -45,29 +50,37 @@ type State struct {
 	// Reattached means the supervisor restarted while the server kept going:
 	// it can be stopped safely, but its console is out of reach.
 	Reattached   bool `json:"reattached,omitempty"`
+	Restarting   bool `json:"restarting,omitempty"`   // it will start again once it has stopped
 	NeedsRestart bool `json:"needsRestart,omitempty"` // settings changed since the start
 }
 
 // Request is sent by clients, one JSON object per line.
 type Request struct {
 	ID int    `json:"id"`
-	Op string `json:"op"` // start, stop, restart, switch, kill, command, set,
-	// or a job: backup, restore, import, export, update, allow, disallow,
+	Op string `json:"op"` // start, stop, restart, kill, command, set, separate,
+	// or a job: create, backup, restore, import, export, update, allow, disallow,
 	// delete, undelete
 	World   string `json:"world,omitempty"`
 	File    string `json:"file,omitempty"`    // backup to restore
 	Source  string `json:"source,omitempty"`  // folder to import
-	Version string `json:"version,omitempty"` // Minecraft version for an import or update
+	Version string `json:"version,omitempty"` // Minecraft version for a new world, import or update
 	Target  string `json:"target,omitempty"`  // singleplayer name for an export
 	Key     string `json:"key,omitempty"`
 	Value   string `json:"value,omitempty"`
 	Text    string `json:"text,omitempty"`
+	// For a new world:
+	MemoryMB int               `json:"memoryMB,omitempty"`
+	Props    map[string]string `json:"props,omitempty"`
 }
 
-// Event is sent by the supervisor. Exactly one group of fields is set.
+// Event is sent by the supervisor. Exactly one group of fields is set. A new
+// client first gets the protocol, then each world's state and log, then Ready.
 type Event struct {
 	Protocol int      `json:"protocol,omitempty"` // first event only
+	Ready    bool     `json:"ready,omitempty"`
+	Reload   bool     `json:"reload,omitempty"` // a world's settings have changed on disk
 	State    *State   `json:"state,omitempty"`
+	World    string   `json:"world,omitempty"` // whose Log this is
 	Log      []string `json:"log,omitempty"`
 	Reset    bool     `json:"reset,omitempty"` // Log replaces earlier lines
 	Reply    int      `json:"reply,omitempty"` // answers Request.ID

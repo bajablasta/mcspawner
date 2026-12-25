@@ -24,6 +24,12 @@ func startTime(pid int) (int64, error) {
 	return k.Proc.P_starttime.Sec*1_000_000 + int64(k.Proc.P_starttime.Usec), nil
 }
 
+// TotalMemory is how much this computer has, or 0 if that can't be told.
+func TotalMemory() uint64 {
+	n, _ := unix.SysctlUint64("hw.memsize")
+	return n
+}
+
 func (p *process) memory() uint64 {
 	out, err := exec.Command("/bin/ps", "-o", "rss=", "-p", strconv.Itoa(p.pid)).Output()
 	if err != nil {

@@ -27,5 +27,5 @@ MCSPAWNER_SCREENSHOTS=1 go test ./internal/tui -run TestScreenshots
 
 ## Planned
 
-- Running several servers at once
+- Modded servers
 - Starting at sign-in

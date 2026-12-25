@@ -4,11 +4,11 @@ A small terminal app for running Minecraft Java worlds as servers on your own
 computer, so you and your friends can join from anywhere.
 
 <p align="center">
-  <img src="docs/images/home.svg" width="640" alt="mcspawner's main screen. A world called Cozy Valley is running with 2 players, with the addresses to join it, a list of four worlds, and the available keys.">
+  <img src="docs/images/home.svg" width="640" alt="mcspawner's main screen. Two of four worlds are running. The selected one, Cozy Valley, has 2 players, with the addresses to join it and the available keys.">
 </p>
 
 - Create worlds, or import and export singleplayer ones
-- Start, stop and switch worlds, with a live console
+- Run several worlds at once, each with a live console and an address that never changes
 - Back up while people are playing, and restore
 - Change settings, manage the whitelist, and update Minecraft versions safely
 
@@ -25,8 +25,13 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 
 ## Good to know
 
-- **Quitting doesn't stop the game.** A background process looks after the server. It
-  exits by itself once the server is stopped and the app is closed.
+- **Quitting doesn't stop the game.** A background process looks after your worlds. It
+  exits by itself once they're all stopped and the app is closed.
+- **Every world keeps its own port**, so the address your friends saved goes on working. The
+  first world gets 25565, the next 25566, and so on. A deleted world's port stays reserved
+  in case you bring it back.
+- **Memory:** each world can use up to 4 GB unless you change it. mcspawner warns you before
+  the running worlds could need more than the computer has.
 - **The computer has to be on and awake** for anyone to play.
 - **Whitelist:** new worlds only let you in until you add others.
 - **Importing** copies a singleplayer world and never changes the original.
@@ -34,7 +39,7 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
   version, that backup is the only way back.
 - **Backups** are zips, with the 10 newest kept per world. They're on the same drive as
   your worlds, so copy important ones somewhere else too. Restoring also brings back
-  that backup's settings, whitelist and Minecraft version.
+  that backup's settings, whitelist and Minecraft version, but not an older port.
 - **Deleting** a world makes a final backup and keeps its others. Press `n` to bring it back.
   To remove it for good, delete its folder from `backups` too.
 - **Java** is downloaded for you and kept separate from any Java you have installed.

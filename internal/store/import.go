@@ -82,15 +82,17 @@ func (s Store) Import(src, name, version string, progress func(int)) error {
 	if err := copyTree(src, filepath.Join(tmp, "world"), progress); err != nil {
 		return err
 	}
+	placing.Lock()
+	defer placing.Unlock()
 	// Carry over what the server would otherwise reset from its own settings.
 	extra := map[string]string{"gamemode": info.GameMode, "difficulty": info.Difficulty, "hardcore": fmt.Sprint(info.Hardcore)}
-	if err := writeWorldFiles(tmp, World{Name: name, Version: version}, extra); err != nil {
+	if err := s.writeWorldFiles(tmp, World{Name: name, Version: version}, extra); err != nil {
 		return err
 	}
 	if err := s.setAside(name); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.WorldDir(name))
+	return rename(tmp, s.WorldDir(name))
 }
 
 // lockSave takes the same lock Minecraft holds while a world is open.

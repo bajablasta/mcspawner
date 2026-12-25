@@ -27,7 +27,7 @@ func (s Store) Delete(name string, progress func(int)) error {
 		return err
 	}
 	// Moving it first means a file that's in use can't leave half a world.
-	if err := os.Rename(s.WorldDir(name), gone); err != nil {
+	if err := rename(s.WorldDir(name), gone); err != nil {
 		return fmt.Errorf("the world's files are in use, so nothing was deleted: %w", err)
 	}
 	os.RemoveAll(gone) // anything left over goes at the next start
@@ -68,17 +68,30 @@ func (s Store) Undelete(dir, name string, progress func(int)) error {
 	if err := s.unpackBackup(dir, list[i].Last.File, tmp, progress); err != nil {
 		return err
 	}
+	placing.Lock()
+	defer placing.Unlock()
+	// Unpacking takes a while, so make sure nothing else has used them since.
+	if !slices.Contains(s.DeletedWorlds(), list[i]) {
+		return fmt.Errorf("the backups of %s have changed; try again", dir)
+	}
+	if err := s.checkFree(name); err != nil {
+		return err
+	}
+	// Its port has been kept free, unless it was deleted by an older build.
+	if err := s.keepPort(name, tmp); err != nil {
+		return err
+	}
 	if dir != name {
 		if !strings.EqualFold(dir, name) {
 			if err := s.setAside(name); err != nil {
 				return err
 			}
 		}
-		if err := os.Rename(s.BackupDir(dir), s.BackupDir(name)); err != nil {
+		if err := rename(s.BackupDir(dir), s.BackupDir(name)); err != nil {
 			return err
 		}
 	}
-	return os.Rename(tmp, s.WorldDir(name))
+	return rename(tmp, s.WorldDir(name))
 }
 
 // unpackBackup unpacks into a fresh folder and checks that a world is in it.
@@ -116,7 +129,7 @@ func (s Store) setAside(name string) error {
 		for i := 2; ; i++ {
 			to := fmt.Sprintf("%s~%d", from, i)
 			if _, err := os.Stat(to); errors.Is(err, os.ErrNotExist) {
-				if err := os.Rename(from, to); err != nil {
+				if err := rename(from, to); err != nil {
 					return err
 				}
 				break

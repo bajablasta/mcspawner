@@ -9,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -30,8 +32,13 @@ type Store struct{ Root string }
 
 // Open uses MCSPAWNER_ROOT when set, so tests and trials can use their own folder.
 func Open() Store {
-	if r := os.Getenv(strings.ToUpper(App) + "_ROOT"); r != "" {
-		return Store{Root: filepath.Clean(r)}
+	key := strings.ToUpper(App) + "_ROOT"
+	if r := os.Getenv(key); r != "" {
+		if abs, err := filepath.Abs(r); err == nil {
+			r = abs
+			os.Setenv(key, r) // the supervisor starts in another folder
+		}
+		return Store{Root: r}
 	}
 	return Store{Root: defaultRoot()}
 }
@@ -44,22 +51,22 @@ type Player struct {
 type Config struct {
 	EULAAccepted bool   `json:"eulaAccepted"`
 	Owner        Player `json:"owner"`
-	ActiveWorld  string `json:"activeWorld"`
+	ActiveWorld  string `json:"activeWorld"` // the last one started
 }
 
 type World struct {
 	Name     string `json:"name"`
 	Version  string `json:"version"`
 	MemoryMB int    `json:"memoryMB"`
-	// LastPlayed is only filled in by Worlds, and is zero before the first start.
+	// These are only filled in by Worlds. LastPlayed is zero before the first start.
 	LastPlayed time.Time `json:"-"`
+	Port       int       `json:"-"`
 }
 
 func (s Store) WorldsDir() string            { return filepath.Join(s.Root, "worlds") }
 func (s Store) WorldDir(name string) string  { return filepath.Join(s.WorldsDir(), name) }
 func (s Store) VersionDir(id string) string  { return filepath.Join(s.Root, "versions", id) }
 func (s Store) JavaDir(major int) string     { return filepath.Join(s.Root, "java", fmt.Sprint(major)) }
-func (s Store) RunFile() string              { return filepath.Join(s.Root, "running.json") }
 func (s Store) SupervisorLog() string        { return filepath.Join(s.Root, "supervisor.log") }
 func (s Store) configFile() string           { return filepath.Join(s.Root, "config.json") }
 func (s Store) worldFile(name string) string { return filepath.Join(s.WorldDir(name), worldInfo) }
@@ -105,6 +112,7 @@ func (s Store) Worlds() ([]World, error) {
 			if info, err := ReadLevel(filepath.Join(s.WorldDir(w.Name), "world")); err == nil {
 				w.LastPlayed = info.LastPlayed
 			}
+			w.Port = s.Port(w.Name)
 			out = append(out, w)
 		}
 	}
@@ -174,20 +182,22 @@ func (s Store) CreateWorldWith(w World, props map[string]string) error {
 			return err
 		}
 	}
+	placing.Lock()
+	defer placing.Unlock()
 	if err := s.setAside(w.Name); err != nil {
 		return err
 	}
-	return writeWorldFiles(s.WorldDir(w.Name), w, props)
+	return s.writeWorldFiles(s.WorldDir(w.Name), w, props)
 }
 
-func writeWorldFiles(dir string, w World, extra map[string]string) error {
+func (s Store) writeWorldFiles(dir string, w World, extra map[string]string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	if w.MemoryMB == 0 {
 		w.MemoryMB = DefaultMemoryMB
 	}
-	props := map[string]string{"motd": w.Name, "white-list": "true", "enforce-whitelist": "true", "online-mode": "true"}
+	props := map[string]string{"motd": w.Name, "white-list": "true", "enforce-whitelist": "true", "online-mode": "true", serverPort: strconv.Itoa(s.freePort())}
 	maps.Copy(props, extra)
 	var b strings.Builder
 	for _, k := range slices.Sorted(maps.Keys(props)) {
@@ -249,7 +259,7 @@ func ReadJSON(path string, v any) error {
 	return nil
 }
 
-// WriteJSON replaces the file in one step so a crash can't leave half of it.
+// WriteJSON makes the folder too if it isn't there yet.
 func WriteJSON(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
@@ -258,9 +268,25 @@ func WriteJSON(path string, v any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+	return writeFile(path, string(b)+"\n")
+}
+
+// writeFile replaces a file in one step so a crash can't leave half of it.
+func writeFile(path, text string) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return rename(tmp, path)
+}
+
+// rename keeps trying for a moment on Windows, where it fails while another
+// program, such as a virus scanner, has one of the files open.
+func rename(from, to string) error {
+	err := os.Rename(from, to)
+	for i := 0; i < 10 && err != nil && !errors.Is(err, os.ErrNotExist) && runtime.GOOS == "windows"; i++ {
+		time.Sleep(50 * time.Millisecond)
+		err = os.Rename(from, to)
+	}
+	return err
 }

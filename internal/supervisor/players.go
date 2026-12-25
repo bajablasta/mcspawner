@@ -55,20 +55,21 @@ func (sv *supervisor) allow(world, player string, add bool) (string, error) {
 		verb, done = "add", p.Name+" can now join "+w.Name
 	}
 	sv.mu.Lock()
-	live := sv.state.World == w.Name && sv.state.Phase != Stopped
+	s := sv.server(w.Name)
+	live := s.live()
 	switch {
-	case !live && sv.state.Task != "":
-		err = errors.New("busy: " + sv.state.Task)
+	case !live && s.state.Task != "":
+		err = errors.New("busy: " + s.state.Task)
 	case !live && add:
 		err = sv.store.Allow(w.Name, cfg.Owner, p)
 	case !live:
 		err = sv.store.Disallow(w.Name, cfg.Owner, p)
-	case sv.state.Phase != Running:
-		err = fmt.Errorf("%s is %s; try again in a moment", w.Name, sv.state.Phase)
-	case sv.stdin == nil:
-		err = errors.New("restart the server first, since its console is out of reach")
+	case s.state.Phase != Running:
+		err = fmt.Errorf("%s is %s; try again in a moment", w.Name, s.state.Phase)
+	case s.stdin == nil:
+		err = fmt.Errorf("restart %s first, since its console is out of reach", w.Name)
 	default:
-		_, err = io.WriteString(sv.stdin, "whitelist "+verb+" "+p.Name+"\n")
+		_, err = io.WriteString(s.stdin, "whitelist "+verb+" "+p.Name+"\n")
 	}
 	sv.mu.Unlock()
 	if err != nil || !live {

@@ -14,7 +14,9 @@ var (
 	joinRe  = regexp.MustCompile(`^\[[^\]]+\] \[Server thread/INFO\]: (?:System chat: )?(\w+)(?: \(formerly known as \w+\))? joined the game$`)
 	leaveRe = regexp.MustCompile(`^\[[^\]]+\] \[Server thread/INFO\]: (?:System chat: )?(\w+) left the game$`)
 	savedRe = regexp.MustCompile(`^\[[^\]]+\] \[Server thread/INFO\]: (?:System chat: )?Saved the game$`)
-	ansiRe  = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+	// Newer versions unpack shared libraries before they log anything else.
+	unpackedRe = regexp.MustCompile(`^(?:Starting |\[|\d{4}-\d\d-\d\d )`)
+	ansiRe     = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 )
 
 // apply updates the state from one log line and reports whether it changed.

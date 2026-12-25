@@ -28,6 +28,9 @@ Restart mcspawner and start a world. Under **Join away** you'll see an address s
 `100.`. On your other device, use the same Minecraft version, choose
 **Multiplayer > Add Server** and enter that address.
 
+Each world has its own address, which stays the same. If it ends in a number like `:25566`,
+that's part of it. Add every world you play on to Minecraft's server list once.
+
 **So it doesn't stop working in a few months:** Tailscale normally makes each device sign in
 again, every 180 days on new accounts. For the computer running your server, open the
 [Machines page](https://console.tailscale.com/admin/machines), open the menu at the end of its
@@ -61,7 +64,7 @@ Each world has its own whitelist, so repeat this for every world they should hav
 
 ### 3. Send them the details
 
-- The **Join away** address
+- The world's **Join away** address, including the `:` and number at the end if it has one
 - The Minecraft version next to **Play with**
 
 They add the address under **Multiplayer > Add Server**, like you did.
@@ -69,23 +72,24 @@ They add the address under **Multiplayer > Add Server**, like you did.
 ## Limit friends to Minecraft (recommended)
 
 Sharing lets a friend reach your computer, not only Minecraft. If it also runs other things,
-such as file sharing or remote desktop, limit shared users to Minecraft's port. In the
+such as file sharing or remote desktop, limit shared users to your worlds' ports. In the
 [access controls](https://console.tailscale.com/admin/acls), use rules like these:
 
 ```json
 "grants": [
   { "src": ["autogroup:member"], "dst": ["*"], "ip": ["*"] },
-  { "src": ["autogroup:shared"], "dst": ["*"], "ip": ["tcp:25565"] }
+  { "src": ["autogroup:shared"], "dst": ["*"], "ip": ["tcp:25565-25574"] }
 ]
 ```
 
 The first line keeps full access for you and anyone else in your own network. The second gives
-people you've shared with Minecraft and nothing else.
+people you've shared with your worlds and nothing else. It covers the ports of your first 10
+worlds, so you don't have to change it for each new one.
 
 Rules add up, so this **only works if no other rule is broader**. New accounts start with one that
 allows everything (`"src": ["*"]`), so replace it. If you use tagged devices, they may need a rule
-of their own. Before you save, keep a copy of your old rules in case you need them back. If you changed
-a world's `server-port`, use that number instead.
+of their own. Before you save, keep a copy of your old rules in case you need them back. If you gave
+a world a port outside that range, add it too.
 
 **Check that it worked.** Ask your friend to join the game, then to try a port that should be blocked,
 using one your computer really has open. On Windows, for example, file sharing uses 445:
@@ -127,5 +131,7 @@ server.
 - **Linux:** if you use `ufw`, allow Minecraft over Tailscale only:
 
   ```sh
-  sudo ufw allow in on tailscale0 to any port 25565 proto tcp
+  sudo ufw allow in on tailscale0 to any port 25565:25574 proto tcp
   ```
+
+  That covers your first 10 worlds.

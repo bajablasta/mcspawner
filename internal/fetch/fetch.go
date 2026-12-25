@@ -255,13 +255,24 @@ func getJSON(ctx context.Context, u string, v any) error {
 	return json.NewDecoder(res.Body).Decode(v)
 }
 
+// stallAfter is how long a download may go without receiving anything.
+var stallAfter = time.Minute
+
 func download(ctx context.Context, u, dest string, h hash.Hash, want, label string, report Progress) error {
 	report(label)
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stalled := errors.New("the download stopped partway; check the internet connection and try again")
+	timer := time.AfterFunc(stallAfter, func() { cancel(stalled) })
+	defer timer.Stop()
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
 	res, err := get(ctx, u)
 	if err != nil {
+		if context.Cause(ctx) == stalled {
+			return stalled
+		}
 		return err
 	}
 	defer res.Body.Close()
@@ -271,9 +282,12 @@ func download(ctx context.Context, u, dest string, h hash.Hash, want, label stri
 		return err
 	}
 	defer os.Remove(tmp)
-	p := &meter{total: res.ContentLength, label: label, report: report}
+	p := &meter{total: res.ContentLength, label: label, report: report, moving: func() { timer.Reset(stallAfter) }}
 	_, err = io.Copy(io.MultiWriter(f, h, p), res.Body)
 	if err = errors.Join(err, f.Close()); err != nil {
+		if context.Cause(ctx) == stalled {
+			return stalled
+		}
 		return err
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, want) {
@@ -287,9 +301,11 @@ type meter struct {
 	pct         int64
 	label       string
 	report      Progress
+	moving      func()
 }
 
 func (m *meter) Write(b []byte) (int, error) {
+	m.moving()
 	m.done += int64(len(b))
 	if m.total > 0 {
 		if pct := m.done * 100 / m.total; pct >= m.pct+5 {

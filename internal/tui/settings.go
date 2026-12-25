@@ -105,7 +105,8 @@ func (m *model) settings(name string) {
 			items[i] = m.whitelistItem(name, it.detail == "on")
 		}
 	}
-	items = append(items,
+	port := f.text("Port", "Players have this in the address they saved, so only change it if you have to.", "server-port", fmt.Sprint(store.FirstPort))
+	items = append(items, port,
 		item{label: "Minecraft version", detail: w.Version, run: func(m *model) tea.Cmd { return m.versions(name, w.Version) }},
 		item{label: "All settings", run: func(m *model) tea.Cmd { m.allRow = 0; m.allSettings(name); return nil }},
 		item{label: "Delete world", run: func(m *model) tea.Cmd { m.deleteWorld(name); return nil }})
@@ -116,7 +117,7 @@ func (m *model) settings(name string) {
 
 // deleteWorld wants the name typed out, so that it can't happen by accident.
 func (m *model) deleteWorld(name string) {
-	if m.state.World == name && m.state.Phase != sup.Stopped {
+	if !m.stopped(name) {
 		m.settings(name)
 		m.say("Stop "+name+" before deleting it.", true)
 		return
@@ -193,10 +194,19 @@ func (m *model) edit(f form, label, hint, key, value string) {
 	m.question.back = f.open
 }
 
-// apply changes a setting, asking first if that would let strangers in.
+// apply changes a setting, asking first if that would let strangers in or
+// leave players with an address that no longer works.
 func (m *model) apply(f form, key, value string) {
 	title, hint := "", ""
 	switch {
+	case key == "server-port":
+		if err := store.CheckSetting(key, value); err != nil {
+			m.say(err.Error(), true)
+			return
+		}
+		if value != f.get(key, fmt.Sprint(store.FirstPort)) {
+			title, hint = "Change the port to "+value+"?", "Everyone who has saved this world's address will need the new one."
+		}
 	case value != "false" || f.get(key, "") == "false":
 	case key == "online-mode":
 		title, hint = "Turn off account checks?", "Anyone who can reach this computer could join using your name."
@@ -249,7 +259,7 @@ func (m *model) allSettings(name string) {
 }
 
 func (m *model) versions(name, current string) tea.Cmd {
-	if m.state.World == name && m.state.Phase != sup.Stopped {
+	if !m.stopped(name) {
 		m.settings(name)
 		m.say("Stop "+name+" before changing its version.", true)
 		return nil

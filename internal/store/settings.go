@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,23 +47,38 @@ func (s Store) Settings(name string) ([]Setting, error) {
 	if err != nil {
 		return nil, err
 	}
+	props := parseProps(string(b))
 	var out []Setting
-	for line := range strings.Lines(string(b)) {
-		if k, v, ok := splitProperty(line); ok && !hidden(k) {
-			out = append(out, Setting{k, v})
+	for _, k := range slices.Sorted(maps.Keys(props)) {
+		if !hidden(k) {
+			out = append(out, Setting{k, props[k]})
 		}
 	}
-	slices.SortFunc(out, func(a, b Setting) int { return strings.Compare(a.Key, b.Key) })
 	return out, nil
+}
+
+// parseProps reads a server.properties file. If a setting is in it twice, the
+// last one counts, as it does for Minecraft.
+func parseProps(text string) map[string]string {
+	props := map[string]string{}
+	for line := range strings.Lines(text) {
+		if k, v, ok := splitProperty(line); ok {
+			props[k] = v
+		}
+	}
+	return props
+}
+
+// readProps is empty if there's no file.
+func (s Store) readProps(name string) map[string]string {
+	b, _ := os.ReadFile(s.propsFile(name))
+	return parseProps(string(b))
 }
 
 // Property reads one value from a world's server.properties.
 func (s Store) Property(name, key, fallback string) string {
-	list, _ := s.Settings(name)
-	for _, p := range list {
-		if p.Key == key && p.Value != "" {
-			return p.Value
-		}
+	if v := s.readProps(name)[key]; v != "" {
+		return v
 	}
 	return fallback
 }
@@ -80,30 +96,33 @@ func (s Store) Set(name, key, value string) error {
 		w.MemoryMB, _ = strconv.Atoi(value)
 		return WriteJSON(s.worldFile(w.Name), w)
 	}
+	if IsPort(key) {
+		placing.Lock()
+		defer placing.Unlock()
+	}
 	b, err := os.ReadFile(s.propsFile(w.Name))
 	if err != nil {
 		return err
 	}
-	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n"), "\n")
-	at, current := -1, ""
-	for i, line := range lines {
-		if k, v, ok := splitProperty(line); ok && k == key {
-			at, current = i, v
-		}
-	}
-	if hidden(key) || at < 0 && !slices.Contains(common, key) {
+	props := parseProps(string(b))
+	current, known := props[key]
+	if hidden(key) || !known && !slices.Contains(common, key) {
 		return fmt.Errorf("no setting called %q", key)
 	}
 	if err := check(key, value, current); err != nil {
 		return err
 	}
-	line := key + "=" + escape(value)
-	if at < 0 {
-		lines = append(lines, line)
-	} else {
-		lines[at] = line
+	if _, number := ranges[key]; number {
+		n, _ := strconv.Atoi(value)
+		value = strconv.Itoa(n) // "025565" is 25565
 	}
-	return s.writeProps(w.Name, strings.Join(lines, "\n")+"\n")
+	text := putProperty(string(b), key, value)
+	if IsPort(key) {
+		if err := s.checkPorts(w.Name, props, parseProps(text)); err != nil {
+			return err
+		}
+	}
+	return writeFile(s.propsFile(w.Name), text)
 }
 
 // common settings can be set before the server has written its full file.
@@ -120,7 +139,7 @@ var choices = map[string][]string{
 }
 
 var ranges = map[string][2]int{
-	"max-players": {1, 1000}, "view-distance": {3, 32}, "simulation-distance": {3, 32}, "server-port": {1, 65535},
+	"max-players": {1, 1000}, "view-distance": {3, 32}, "simulation-distance": {3, 32}, "server-port": {1, 65535}, "rcon.port": {1, 65535}, "query.port": {1, 65535},
 }
 
 // Choices lists the values a setting can have, or nil if it's free text.

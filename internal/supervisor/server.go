@@ -3,248 +3,60 @@ package supervisor
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net"
-	"os"
 	"os/exec"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"mcspawner/internal/fetch"
 	"mcspawner/internal/store"
 )
 
-const (
-	logLimit  = 1000
-	idleAfter = 10 * time.Second
-)
-
-// runRecord lets a new supervisor find a server the last one left running.
-type runRecord struct {
-	PID       int       `json:"pid"`
-	Created   int64     `json:"created"`
-	World     string    `json:"world"`
-	Version   string    `json:"version"`
-	StartedAt time.Time `json:"startedAt"`
-}
-
-type supervisor struct {
-	store    store.Store
-	listener net.Listener
-
-	mu       sync.Mutex
+// server looks after one world. Everything in it is guarded by the
+// supervisor's lock, which must be held to call its methods except run.
+type server struct {
+	sv       *supervisor
 	state    State
 	lines    []string
-	clients  map[chan Event]struct{}
-	idle     time.Time
+	extra    map[string]int     // ports in use besides the main one
 	cancel   context.CancelFunc // set while preparing
 	stdin    io.WriteCloser     // nil when reattached
 	proc     *process
 	expected bool // the exit was asked for
 	restart  bool
-	next     string        // world to start once this one has stopped
-	copying  bool          // the running world is being copied
+	copying  bool          // its files are being copied while it runs
 	saved    chan struct{} // closed when the server reports a finished save
 }
 
-// Serve runs until the server is stopped and nobody has been connected for a
-// few seconds. It returns nil if another supervisor is already serving.
-func Serve(s store.Store) error {
-	l, err := listen(s)
-	if errors.Is(err, errAlreadyServing) {
-		return nil
+func (s *server) live() bool { return s.state.Phase != Stopped }
+
+func (s *server) publish() {
+	st := s.state
+	s.sv.broadcast(Event{State: &st})
+}
+
+func (s *server) start() error {
+	sv := s.sv
+	if s.live() {
+		return fmt.Errorf("%s is already %s", s.state.World, s.state.Phase)
 	}
+	if s.state.Task != "" {
+		return errors.New("busy: " + s.state.Task)
+	}
+	if sv.closing {
+		return errors.New("the app is being updated; try again in a moment")
+	}
+	w, err := sv.store.World(s.state.World)
 	if err != nil {
 		return err
 	}
-	defer l.Close()
-
-	allowInterrupts()
-	if err := os.MkdirAll(s.Root, 0o755); err != nil {
-		return err
-	}
-	if f, err := os.OpenFile(s.SupervisorLog(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
-		defer f.Close()
-		log.SetOutput(f)
-	}
-	log.Printf("supervisor started, pid %d", os.Getpid())
-	if err := s.Recover(); err != nil {
-		log.Printf("tidying up: %v", err)
-	}
-
-	sv := &supervisor{store: s, listener: l, state: State{Phase: Stopped}, clients: map[chan Event]struct{}{}, idle: time.Now()}
-	sv.reattach()
-	go sv.tick(l)
-	for {
-		c, err := l.Accept()
-		if err != nil {
-			log.Printf("supervisor finished: %v", err)
-			return nil
-		}
-		go sv.handle(c)
-	}
-}
-
-// tick refreshes memory use and ends the supervisor once it has nothing to do.
-func (sv *supervisor) tick(l net.Listener) {
-	for range time.Tick(2 * time.Second) {
-		sv.mu.Lock()
-		if sv.proc != nil {
-			if m := sv.proc.memory(); m>>20 != sv.state.MemoryBytes>>20 {
-				sv.state.MemoryBytes = m
-				sv.publish()
-			}
-		}
-		if len(sv.clients) > 0 || sv.state.Phase != Stopped || sv.state.Task != "" {
-			sv.idle = time.Now()
-		}
-		done := time.Since(sv.idle) > idleAfter
-		sv.mu.Unlock()
-		if done {
-			l.Close()
-			return
-		}
-	}
-}
-
-func (sv *supervisor) handle(c net.Conn) {
-	defer c.Close()
-	out := make(chan Event, 4096)
-	sv.mu.Lock()
-	st := sv.state
-	out <- Event{Protocol: protocol, Reset: true, Log: append([]string(nil), sv.lines...)}
-	out <- Event{State: &st}
-	sv.clients[out] = struct{}{}
-	sv.mu.Unlock()
-	defer sv.drop(out)
-
-	go func() {
-		enc := json.NewEncoder(c)
-		for ev := range out {
-			if enc.Encode(ev) != nil {
-				break
-			}
-		}
-		c.Close()
-	}()
-
-	dec := json.NewDecoder(c)
-	for {
-		var r Request
-		if dec.Decode(&r) != nil {
-			return
-		}
-		reply := func(msg string, err error) {
-			ev := Event{Reply: r.ID, Message: msg}
-			if err != nil {
-				ev.Error, ev.Message = err.Error(), ""
-			}
-			sv.mu.Lock()
-			defer sv.mu.Unlock()
-			sv.send(out, ev)
-		}
-		if isJob(r.Op) {
-			go func() { reply(sv.job(r)) }()
-		} else {
-			reply(sv.do(r))
-		}
-	}
-}
-
-func (sv *supervisor) drop(out chan Event) {
-	sv.mu.Lock()
-	defer sv.mu.Unlock()
-	if _, ok := sv.clients[out]; ok {
-		delete(sv.clients, out)
-		close(out)
-	}
-}
-
-// send must be called with the lock held. A client that stops reading is
-// disconnected so that it can't hold up the server.
-func (sv *supervisor) send(out chan Event, ev Event) {
-	if _, ok := sv.clients[out]; !ok {
-		return
-	}
-	select {
-	case out <- ev:
-	default:
-		delete(sv.clients, out)
-		close(out)
-	}
-}
-
-func (sv *supervisor) broadcast(ev Event) {
-	for c := range sv.clients {
-		sv.send(c, ev)
-	}
-}
-
-func (sv *supervisor) publish() {
-	st := sv.state
-	sv.broadcast(Event{State: &st})
-}
-
-func (sv *supervisor) do(r Request) (string, error) {
-	sv.mu.Lock()
-	defer sv.mu.Unlock()
-	switch r.Op {
-	case "set":
-		return sv.set(r)
-	case "start":
-		return "", sv.start(r.World)
-	case "stop":
-		return "", sv.stop()
-	case "switch":
-		return "", sv.switchTo(r.World)
-	case "restart":
-		if sv.state.Phase != Running && sv.state.Phase != Starting {
-			return "", errors.New("the server isn't running")
-		}
-		if err := sv.stop(); err != nil {
-			return "", err
-		}
-		sv.restart = true
-		return "", nil
-	case "kill":
-		if sv.proc == nil {
-			return "", errors.New("the server isn't running")
-		}
-		sv.expected, sv.restart, sv.next = true, false, ""
-		return "", sv.proc.kill()
-	case "command":
-		return "", sv.command(r.Text)
-	case "retire":
-		return "", sv.retire()
-	}
-	return "", fmt.Errorf("unknown request %q", r.Op)
-}
-
-// retire makes way for a newer build, unless there's still something to look
-// after or another window is using this one.
-func (sv *supervisor) retire() error {
-	if sv.state.Phase != Stopped || sv.state.Task != "" || len(sv.clients) > 1 {
-		return errors.New("still in use")
-	}
-	sv.state.Task = "Closing" // so that nothing new begins
-	sv.listener.Close()
-	return nil
-}
-
-func (sv *supervisor) start(name string) error {
-	if sv.state.Phase != Stopped {
-		return fmt.Errorf("%s is already %s", sv.state.World, sv.state.Phase)
-	}
-	if sv.state.Task != "" {
-		return errors.New("busy: " + sv.state.Task)
-	}
-	w, err := sv.store.World(name)
-	if err != nil {
+	port, extra := sv.store.Port(w.Name), sv.store.ExtraPorts(w.Name)
+	if err := sv.checkPorts(w.Name, port, extra); err != nil {
 		return err
 	}
 	cfg, err := sv.store.LoadConfig()
@@ -259,78 +71,159 @@ func (sv *supervisor) start(name string) error {
 		return err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	sv.cancel, sv.expected, sv.restart, sv.next = cancel, false, false, ""
-	sv.state = State{Phase: Preparing, World: w.Name, Version: w.Version, Detail: "Checking files"}
-	sv.lines = nil
-	sv.broadcast(Event{Reset: true})
-	sv.publish()
-	go sv.run(ctx, w)
+	s.cancel, s.expected, s.restart = cancel, false, false
+	s.state = State{Phase: Preparing, World: w.Name, Version: w.Version, Port: port, Detail: "Checking files"}
+	s.lines, s.extra = nil, extra
+	sv.broadcast(Event{World: w.Name, Reset: true})
+	s.publish()
+	go s.run(ctx, w, fmt.Sprint(port))
 	return nil
 }
 
-func (sv *supervisor) stop() error {
-	if sv.copying {
+// checkPorts makes sure that no running world is in the way. A world never
+// moves to another port by itself, since players have its address saved.
+func (sv *supervisor) checkPorts(name string, port int, extra map[string]int) error {
+	type listener struct {
+		kind string
+		port int
+	}
+	listeners := func(port int, extra map[string]int) []listener {
+		out := []listener{{"tcp", port}}
+		for key, p := range extra {
+			kind := "tcp"
+			if key == "query.port" {
+				kind = "udp"
+			}
+			out = append(out, listener{kind, p})
+		}
+		return out
+	}
+	mine := listeners(port, extra)
+	for _, s := range sv.each() {
+		if !s.live() || strings.EqualFold(s.state.World, name) {
+			continue
+		}
+		for _, l := range listeners(s.state.Port, s.extra) {
+			if slices.Contains(mine, l) {
+				return fmt.Errorf("%s is already using port %d; give %s another one in its settings", s.state.World, l.port, name)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *server) startAgain() error {
+	if s.state.Phase != Running && s.state.Phase != Starting {
+		return fmt.Errorf("%s is %s; try again in a moment", s.state.World, s.state.Phase)
+	}
+	// Better to find out now than once everybody has been disconnected.
+	w, err := s.sv.store.World(s.state.World)
+	if err != nil {
+		return err
+	}
+	if err := s.sv.checkPorts(w.Name, s.sv.store.Port(w.Name), s.sv.store.ExtraPorts(w.Name)); err != nil {
+		return err
+	}
+	if err := s.stop(); err != nil {
+		return err
+	}
+	s.setRestart(true)
+	return nil
+}
+
+func (s *server) setRestart(on bool) {
+	s.restart, s.state.Restarting = on, on
+	s.publish()
+}
+
+func (s *server) kill() error {
+	if s.proc == nil {
+		return fmt.Errorf("%s isn't running", s.state.World)
+	}
+	s.expected = true
+	s.setRestart(false)
+	return s.proc.kill()
+}
+
+func (s *server) stop() error {
+	if s.copying {
 		return errors.New("the world is being copied; try again in a moment")
 	}
-	switch sv.state.Phase {
-	case Stopped:
-		return errors.New("the server isn't running")
+	switch s.state.Phase {
 	case Preparing:
-		sv.expected = true
-		sv.cancel()
+		s.expected = true
+		s.cancel()
 		return nil
 	case Stopping:
-		sv.restart, sv.next = false, ""
+		s.setRestart(false)
 		return nil
 	}
 	var err error
-	if sv.stdin != nil {
-		_, err = io.WriteString(sv.stdin, "stop\n")
+	if s.stdin != nil {
+		_, err = io.WriteString(s.stdin, "stop\n")
 	} else {
-		err = sv.proc.interrupt()
+		err = s.proc.interrupt()
 	}
 	if err != nil {
 		return fmt.Errorf("couldn't ask the server to stop: %w", err)
 	}
-	sv.expected = true
-	sv.state.Phase, sv.state.Detail, sv.state.StoppingAt = Stopping, "Saving the world", time.Now()
-	sv.publish()
+	s.expected = true
+	s.state.Phase, s.state.Detail, s.state.StoppingAt = Stopping, "Saving the world", time.Now()
+	s.publish()
 	return nil
 }
 
-func (sv *supervisor) command(text string) error {
+func (s *server) command(text string) error {
 	text = strings.TrimPrefix(strings.TrimSpace(clean(text)), "/")
 	if text == "" {
 		return nil
 	}
-	if sv.state.Phase != Running {
-		return errors.New("the server isn't running")
+	if s.state.Phase != Running {
+		return fmt.Errorf("%s is %s; try again in a moment", s.state.World, s.state.Phase)
 	}
 	if strings.EqualFold(text, "stop") {
-		return sv.stop()
+		return s.stop()
 	}
-	if sv.stdin == nil {
+	if s.stdin == nil {
 		return errors.New("console unavailable until the server restarts")
 	}
-	if _, err := io.WriteString(sv.stdin, text+"\n"); err != nil {
+	if _, err := io.WriteString(s.stdin, text+"\n"); err != nil {
 		return err
 	}
-	sv.addLine("> " + text)
+	s.addLine("> " + text)
 	return nil
 }
 
-func (sv *supervisor) run(ctx context.Context, w store.World) {
-	files, err := fetch.Ensure(ctx, sv.store, w.Version, func(msg string) {
+func (s *server) detail(msg string) {
+	s.sv.mu.Lock()
+	defer s.sv.mu.Unlock()
+	s.state.Detail = msg
+	s.publish()
+}
+
+func (s *server) run(ctx context.Context, w store.World, port string) {
+	sv := s.sv
+	fail := func(err error) {
 		sv.mu.Lock()
 		defer sv.mu.Unlock()
-		sv.state.Detail = msg
-		sv.publish()
-	})
+		s.finish(err)
+	}
+	loaded, err := fetch.LockVersion(ctx, w.Version, func() { s.detail("Waiting for another world on " + w.Version + " to load") })
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer loaded()
+
+	files, err := fetch.Ensure(ctx, sv.store, w.Version, s.detail)
 	if err == nil {
-		port := sv.store.Property(w.Name, "server-port", "25565")
 		if c, dialErr := net.DialTimeout("tcp", "127.0.0.1:"+port, 300*time.Millisecond); dialErr == nil {
 			c.Close()
-			err = fmt.Errorf("port %s is already in use by another program", port)
+			by := portUser(port)
+			if by == "" {
+				by = "another program"
+			}
+			err = fmt.Errorf("port %s is already in use by %s", port, by)
 		}
 	}
 
@@ -339,7 +232,7 @@ func (sv *supervisor) run(ctx context.Context, w store.World) {
 		err = ctx.Err()
 	}
 	if err != nil {
-		sv.finish(err)
+		s.finish(err)
 		sv.mu.Unlock()
 		return
 	}
@@ -354,7 +247,7 @@ func (sv *supervisor) run(ctx context.Context, w store.World) {
 	stdout, _ := cmd.StdoutPipe()
 	cmd.Stderr = cmd.Stdout
 	if err := cmd.Start(); err != nil {
-		sv.finish(err)
+		s.finish(err)
 		sv.mu.Unlock()
 		return
 	}
@@ -362,33 +255,32 @@ func (sv *supervisor) run(ctx context.Context, w store.World) {
 	if err != nil {
 		cmd.Process.Kill()
 		cmd.Wait()
-		sv.finish(err)
+		s.finish(err)
 		sv.mu.Unlock()
 		return
 	}
-	now := time.Now()
-	sv.stdin, sv.proc = stdin, proc
-	sv.state.Phase, sv.state.Detail, sv.state.PID, sv.state.StartedAt = Starting, "Loading the world", proc.pid, now
-	rec := runRecord{PID: proc.pid, Created: proc.created, World: w.Name, Version: w.Version, StartedAt: now}
-	if err := store.WriteJSON(sv.store.RunFile(), rec); err != nil {
-		log.Printf("couldn't record the running server: %v", err)
-	}
-	log.Printf("started %s (%s), pid %d", w.Name, w.Version, proc.pid)
-	sv.publish()
+	s.stdin, s.proc = stdin, proc
+	s.state.Phase, s.state.Detail, s.state.PID, s.state.StartedAt = Starting, "Loading the world", proc.pid, time.Now()
+	sv.record()
+	log.Printf("started %s (%s), pid %d, port %s", w.Name, w.Version, proc.pid, port)
+	s.publish()
 	sv.mu.Unlock()
 
 	r := bufio.NewReaderSize(stdout, 64<<10)
 	for {
 		line, readErr := r.ReadString('\n')
 		if line = clean(line); line != "" {
-			sv.mu.Lock()
-			sv.addLine(line)
-			if sv.saved != nil && savedRe.MatchString(line) {
-				close(sv.saved)
-				sv.saved = nil
+			if unpackedRe.MatchString(line) {
+				loaded()
 			}
-			if sv.state.apply(line) {
-				sv.publish()
+			sv.mu.Lock()
+			s.addLine(line)
+			if s.saved != nil && savedRe.MatchString(line) {
+				close(s.saved)
+				s.saved = nil
+			}
+			if s.state.apply(line) {
+				s.publish()
 			}
 			sv.mu.Unlock()
 		}
@@ -400,80 +292,46 @@ func (sv *supervisor) run(ctx context.Context, w store.World) {
 
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
-	if waitErr != nil && !sv.expected {
+	if waitErr != nil && !s.expected {
 		waitErr = fmt.Errorf("the server stopped unexpectedly (%v)", waitErr)
 	}
-	sv.finish(waitErr)
+	s.finish(waitErr)
 }
 
-func (sv *supervisor) addLine(line string) {
-	sv.lines = append(sv.lines, line)
-	if len(sv.lines) > logLimit {
-		sv.lines = append([]string(nil), sv.lines[len(sv.lines)-logLimit:]...)
+func (s *server) addLine(line string) {
+	s.lines = append(s.lines, line)
+	if len(s.lines) > logLimit {
+		s.lines = append([]string(nil), s.lines[len(s.lines)-logLimit:]...)
 	}
-	sv.broadcast(Event{Log: []string{line}})
+	s.sv.broadcast(Event{World: s.state.World, Log: []string{line}})
 }
 
 // finish returns to stopped, then starts again if a restart was asked for.
-func (sv *supervisor) finish(err error) {
-	world, again, next, ran := sv.state.World, sv.restart, sv.next, sv.proc != nil
-	if sv.saved != nil { // a waiting backup will notice the server is gone
-		close(sv.saved)
-		sv.saved = nil
+func (s *server) finish(err error) {
+	again := s.restart
+	if s.saved != nil { // a waiting backup will notice the server is gone
+		close(s.saved)
+		s.saved = nil
 	}
-	if sv.cancel != nil {
-		sv.cancel()
+	if s.cancel != nil {
+		s.cancel()
 	}
-	if sv.proc != nil {
-		sv.proc.close()
-		os.Remove(sv.store.RunFile())
+	proc := s.proc
+	s.stdin, s.proc, s.cancel, s.restart = nil, nil, nil, false
+	if proc != nil {
+		proc.close()
+		s.sv.record()
 	}
-	sv.stdin, sv.proc, sv.cancel, sv.restart, sv.next = nil, nil, nil, false, ""
-	sv.state = State{Phase: Stopped, World: world, Task: sv.state.Task}
-	if err != nil && !sv.expected {
-		sv.state.Error = err.Error()
+	s.state = State{Phase: Stopped, World: s.state.World, Task: s.state.Task, Restarting: again}
+	if err != nil && !s.expected {
+		s.state.Error = err.Error()
 	}
-	log.Printf("%s stopped (asked for: %v, result: %v)", world, sv.expected, err)
-	if next != "" {
-		if ran {
-			sv.state.Task = "Backing up " + world
-			go sv.finishSwitch(world, next)
-		} else {
-			world, again = next, true // it never started, so there is nothing to back up
-		}
-	}
-	sv.publish()
+	log.Printf("%s stopped (asked for: %v, result: %v)", s.state.World, s.expected, err)
+	s.publish()
 	if again {
-		if err := sv.start(world); err != nil {
-			sv.state.Error = err.Error()
-			sv.publish()
+		if err := s.start(); err != nil {
+			s.state.Error, s.state.Restarting = err.Error(), false
+			s.publish()
 		}
 	}
-}
-
-// reattach picks up a server that outlived the previous supervisor.
-func (sv *supervisor) reattach() {
-	var rec runRecord
-	if store.ReadJSON(sv.store.RunFile(), &rec) != nil {
-		return
-	}
-	p, err := openProcess(rec.PID)
-	if err != nil || p.created != rec.Created || !p.alive() {
-		if err == nil {
-			p.close()
-		}
-		os.Remove(sv.store.RunFile())
-		return
-	}
-	log.Printf("reattached to %s, pid %d", rec.World, rec.PID)
-	sv.mu.Lock()
-	defer sv.mu.Unlock()
-	sv.proc = p
-	sv.state = State{Phase: Running, World: rec.World, Version: rec.Version, StartedAt: rec.StartedAt, PID: rec.PID, Reattached: true}
-	go func() {
-		p.wait()
-		sv.mu.Lock()
-		defer sv.mu.Unlock()
-		sv.finish(nil)
-	}()
 }

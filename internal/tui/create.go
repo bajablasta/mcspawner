@@ -10,6 +10,7 @@ import (
 
 	"mcspawner/internal/fetch"
 	"mcspawner/internal/store"
+	sup "mcspawner/internal/supervisor"
 )
 
 // draft is a new world whose settings are still being picked.
@@ -131,15 +132,13 @@ func (m *model) create() tea.Cmd {
 	if props["hardcore"] == "true" {
 		props["difficulty"] = "hard"
 	}
-	m.say("Creating "+d.name, false)
-	m.busy = true
-	return func() tea.Msg {
-		if err := fetch.CheckVersion(context.Background(), d.version); err != nil {
-			return createFailedMsg{err}
-		}
-		if err := m.store.CreateWorldWith(store.World{Name: d.name, Version: d.version, MemoryMB: mb}, props); err != nil {
-			return createFailedMsg{err}
-		}
-		return createdMsg{d.name}
+	m.creating = m.send(sup.Request{Op: "create", World: d.name, Version: d.version, MemoryMB: mb, Props: props})
+	if m.creating == 0 {
+		notice, bad := m.notice, m.bad
+		m.newWorldForm()
+		m.say(notice, bad)
+		return nil
 	}
+	m.busy, m.selectNext = true, d.name
+	return nil
 }

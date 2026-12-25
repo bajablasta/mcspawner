@@ -87,13 +87,5 @@ func (s Store) spell(w World) error {
 	if !changed {
 		return nil
 	}
-	return s.writeProps(w.Name, strings.Join(lines, "\n"))
-}
-
-func (s Store) writeProps(name, text string) error {
-	tmp := s.propsFile(name) + ".tmp"
-	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.propsFile(name))
+	return writeFile(s.propsFile(w.Name), strings.Join(lines, "\n"))
 }
