@@ -81,7 +81,7 @@ func TestModScreensFitPhone(t *testing.T) {
 
 func TestModsNeedFabric(t *testing.T) {
 	m := phone(t)
-	m.store.CreateWorld("Meadow", "26.4.1")
+	m.store.CreateWorld("Shaolin", "26.4.1")
 	m.homeKey("m")
 	if m.screen != home || !strings.Contains(m.notice, "vanilla") {
 		t.Errorf("%d, %q", m.screen, m.notice)
