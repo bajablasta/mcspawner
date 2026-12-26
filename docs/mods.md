@@ -46,7 +46,8 @@ itself. Players have to change to the same version, so agree on a moment. Then p
 modpack and choose **Update**.
 
 If you've changed a mod's settings, in the `config` folder inside the world's folder, they're kept. If
-the modpack changed the same file too, you're asked which to use.
+the modpack changed the same file too, you're asked which to use. Settings that the modpack no longer
+has go away, unless you changed them. The same happens when you remove a modpack.
 
 <img src="images/keep-settings.svg" width="560" alt="A question about two settings files that changed in the world and in the modpack, with the choices Keep mine and Use the modpack's.">
 

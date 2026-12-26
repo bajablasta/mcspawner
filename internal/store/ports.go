@@ -36,6 +36,7 @@ type Running struct {
 	Port      int            `json:"port"`
 	Extra     map[string]int `json:"extraPorts"` // see ExtraPorts
 	StartedAt time.Time      `json:"startedAt"`
+	NotSaving bool           `json:"notSaving,omitempty"` // it was told to hold off saving
 }
 
 func (s Store) runFile() string { return filepath.Join(s.Root, "running.json") }
@@ -98,7 +99,7 @@ func (s Store) worldNames() []string {
 	entries, _ := os.ReadDir(s.WorldsDir())
 	var out []string
 	for _, e := range entries {
-		if _, err := s.World(e.Name()); err == nil {
+		if _, err := s.Find(e.Name()); err == nil { // a damaged one still has its port
 			out = append(out, e.Name())
 		}
 	}

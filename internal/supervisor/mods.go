@@ -45,12 +45,8 @@ func (sv *supervisor) changeModsAnd(name string, always *bool, change func(ctx c
 		return "", err
 	}
 	if played || *always {
-		b, err := sv.store.Backup(w.Name, store.BeforeMods, s.progress("Backing up "+w.Name), nil)
-		if err != nil {
+		if _, err := sv.store.Backup(w.Name, store.BeforeMods, s.progress("Backing up "+w.Name), nil); err != nil {
 			return "", fmt.Errorf("couldn't back up %s, so its mods weren't changed: %w", w.Name, err)
-		}
-		if err := sv.store.Prune(w.Name, b.File); err != nil {
-			return "", err
 		}
 	}
 	for _, f := range then {
@@ -120,17 +116,25 @@ func (sv *supervisor) addMod(name, project, version string) (string, error) {
 	})
 }
 
+// removeMod removes a mod, or a whole modpack with its settings.
 func (sv *supervisor) removeMod(name, project string) (string, error) {
+	pack := false
 	return sv.changeMods(name, func(_ context.Context, w store.World, mods []store.Mod, _ fetch.Progress) ([]store.Mod, string, error) {
 		i := indexMod(mods, project)
 		if i < 0 {
 			if p := findPack(mods, project); p != nil {
+				pack = true
 				return dropUnneeded(freePack(mods, project)), "Removed " + p.Title, nil
 			}
 			return nil, "", errors.New("that mod isn't in " + w.Name)
 		}
 		title := mods[i].Title
 		return dropUnneeded(slices.Delete(mods, i, i+1)), "Removed " + title, nil
+	}, func(w store.World) error {
+		if !pack {
+			return nil
+		}
+		return sv.store.RemovePackFiles(w.Name, project)
 	})
 }
 

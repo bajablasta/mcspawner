@@ -26,15 +26,10 @@ const draftVersion = "version" // like store.Memory, not a server property
 
 func (m *model) newWorld() {
 	m.askNewName(func(m *model, name string) tea.Cmd {
-		m.say("Checking the latest version", false)
-		m.busy = true
-		return func() tea.Msg {
-			v, err := fetch.LatestRelease(context.Background())
-			if err != nil {
-				return errMsg{err}
-			}
-			return latestMsg{version: v, open: func(m *model) { m.startDraft(name, v) }}
-		}
+		return m.look("New world: "+name, "Checking the latest version...", (*model).goHome, func(ctx context.Context) (func(*model), error) {
+			v, err := fetch.LatestRelease(ctx)
+			return func(m *model) { m.startDraft(name, v) }, err
+		})
 	})
 }
 

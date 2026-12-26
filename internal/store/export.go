@@ -67,7 +67,7 @@ func (s Store) Export(name, target string, owner Player, progress func(int), che
 	if _, err := os.Stat(dest); err == nil {
 		return taken
 	}
-	return os.Rename(tmp, dest)
+	return Rename(tmp, dest)
 }
 
 // personalize sets the name shown in Minecraft's world list. It also records

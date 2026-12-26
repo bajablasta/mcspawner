@@ -13,7 +13,7 @@ var (
 	readyRe = regexp.MustCompile(`^\[[^\]]+\] \[Server thread/INFO\]: Done \([^)]*\)! For help`)
 	joinRe  = regexp.MustCompile(`^\[[^\]]+\] \[Server thread/INFO\]: (?:System chat: )?(\w+)(?: \(formerly known as \w+\))? joined the game$`)
 	leaveRe = regexp.MustCompile(`^\[[^\]]+\] \[Server thread/INFO\]: (?:System chat: )?(\w+) left the game$`)
-	savedRe = regexp.MustCompile(`^\[[^\]]+\] \[Server thread/INFO\]: (?:System chat: )?Saved the game$`)
+	savedRe = regexp.MustCompile(`^\[[^\]]+\] \[Server thread/INFO\]: (?:System chat: )?Saved the (?:game|world)$`) // "world" up to 1.12.2
 	// Newer versions unpack shared libraries before they log anything else.
 	unpackedRe = regexp.MustCompile(`^(?:Starting |\[|\d{4}-\d\d-\d\d )`)
 	ansiRe     = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)

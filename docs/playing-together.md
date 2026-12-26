@@ -121,7 +121,8 @@ The game should work and the other port should fail.
 
 ## Remove someone
 
-- **From one world:** `e` > **Whitelist**, select them and confirm. It applies right away.
+- **From one world:** `e` > **Whitelist**, select them and confirm. It applies right away, and they
+  stop being an operator if they were one.
 - **From your computer entirely:** on the Machines page, open **Share** for your computer, then
   choose **Revoke invite** from the menu.
 

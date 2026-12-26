@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"mcspawner/internal/store"
 )
 
 // errAlreadyServing means another supervisor looks after the same folder.
@@ -54,6 +56,22 @@ type State struct {
 	Reattached   bool `json:"reattached,omitempty"`
 	Restarting   bool `json:"restarting,omitempty"`   // it will start again once it has stopped
 	NeedsRestart bool `json:"needsRestart,omitempty"` // settings changed since the start
+	// NotSaving means the supervisor went away during a backup or export, so the
+	// server still holds off saving. See SavingProblem.
+	NotSaving bool `json:"notSaving,omitempty"`
+}
+
+// SavingProblem says what to do about a world that isn't saving, or nothing if
+// all is well.
+func (st State) SavingProblem() string {
+	if !st.NotSaving {
+		return ""
+	}
+	why := "This world isn't saving, because the app was closed partway through a backup or export. "
+	if store.SavesOnStop(st.Version) {
+		return why + "Restart it now to save everything."
+	}
+	return why + "Join it and type /save-on before you stop it, or everything since then is lost."
 }
 
 // Request is sent by clients, one JSON object per line.

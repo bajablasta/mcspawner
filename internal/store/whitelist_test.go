@@ -18,7 +18,7 @@ func TestWhitelist(t *testing.T) {
 	if len(list) != 2 || !Listed(list, me) || !Listed(list, bob) {
 		t.Fatalf("%v", list)
 	}
-	s.Disallow("W", me, Player{UUID: "ID-BOB"})
+	s.Disallow("W", Player{UUID: "ID-BOB"})
 	if list, _ = s.Whitelist("W", me); len(list) != 1 || !Listed(list, me) {
 		t.Fatalf("%v", list)
 	}

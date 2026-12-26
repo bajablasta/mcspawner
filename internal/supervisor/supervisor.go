@@ -262,7 +262,7 @@ func (sv *supervisor) record() {
 	var list []store.Running
 	for _, s := range sv.each() {
 		if s.proc != nil {
-			list = append(list, store.Running{PID: s.proc.pid, Created: s.proc.created, World: s.state.World, Version: s.state.Version, Port: s.state.Port, Extra: s.extra, StartedAt: s.state.StartedAt})
+			list = append(list, store.Running{PID: s.proc.pid, Created: s.proc.created, World: s.state.World, Version: s.state.Version, Port: s.state.Port, Extra: s.extra, StartedAt: s.state.StartedAt, NotSaving: s.copying || s.state.NotSaving})
 		}
 	}
 	if err := sv.store.SaveRunning(list); err != nil {
@@ -292,7 +292,7 @@ func (sv *supervisor) reattach() {
 		}
 		s := sv.server(rec.World)
 		s.proc, s.extra = p, rec.Extra
-		s.state = State{Phase: Running, World: rec.World, Version: rec.Version, Port: rec.Port, StartedAt: rec.StartedAt, PID: rec.PID, Reattached: true}
+		s.state = State{Phase: Running, World: rec.World, Version: rec.Version, Port: rec.Port, StartedAt: rec.StartedAt, PID: rec.PID, Reattached: true, NotSaving: rec.NotSaving}
 		go func() {
 			p.wait()
 			sv.mu.Lock()

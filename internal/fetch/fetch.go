@@ -54,11 +54,8 @@ func LatestRelease(ctx context.Context) (string, error) {
 	return m.Latest.Release, err
 }
 
-// CheckVersion reports whether Mojang publishes this version.
-func CheckVersion(ctx context.Context, id string) error {
-	_, err := versionURL(ctx, id)
-	return err
-}
+// CheckVersion reports whether a new world can use this version.
+func CheckVersion(ctx context.Context, id string) error { return CheckUpgrade(ctx, "", id) }
 
 // CheckUpgrade refuses to open a world in an older version than it was saved
 // with, which could damage it. from may be empty when it isn't known.
@@ -74,6 +71,9 @@ func CheckUpgrade(ctx context.Context, from, to string) error {
 	target, ok := released[to]
 	if !ok {
 		return fmt.Errorf("Minecraft version %q doesn't exist", to)
+	}
+	if target.Before(released[firstServer]) {
+		return fmt.Errorf("Minecraft %s is too old for %s, which needs %s or newer", to, store.App, firstServer)
 	}
 	if from == "" || from == to {
 		return nil
@@ -96,8 +96,9 @@ type Version struct {
 	Release bool
 }
 
-// firstServer is the oldest release Mojang offers a server download for.
-const firstServer = "1.2.5"
+// firstServer is the oldest release this app works with. Servers before 1.7.6
+// keep their player lists in other files, and before 1.7 their log differs too.
+const firstServer = "1.7.10"
 
 func LoadCatalog(ctx context.Context) (Catalog, error) {
 	var m manifest
@@ -106,9 +107,7 @@ func LoadCatalog(ctx context.Context) (Catalog, error) {
 	}
 	var c Catalog
 	for _, v := range m.Versions {
-		if v.Type == "release" || v.Type == "snapshot" { // alphas and betas have no server
-			c = append(c, Version{v.ID, v.Type == "release"})
-		}
+		c = append(c, Version{v.ID, v.Type == "release"})
 		if v.ID == firstServer {
 			break
 		}
@@ -318,7 +317,7 @@ func download(ctx context.Context, u, dest string, h hash.Hash, want, label stri
 	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, want) {
 		return fmt.Errorf("%s: checksum didn't match, so the file was discarded", label)
 	}
-	return os.Rename(tmp, dest)
+	return store.Rename(tmp, dest)
 }
 
 type meter struct {

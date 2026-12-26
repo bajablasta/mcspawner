@@ -10,12 +10,15 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 	"time"
 )
 
 // LevelInfo is the part of a world's level.dat that matters for importing.
 type LevelInfo struct {
-	Version    string // empty for worlds older than Minecraft 1.9
+	Version    string // as Mojang's downloads call it; empty for worlds older than Minecraft 1.9
 	GameMode   string
 	Difficulty string
 	Hardcore   bool
@@ -42,7 +45,8 @@ func ReadLevel(worldDir string) (LevelInfo, error) {
 		return li, errors.New("level.dat has no world data")
 	}
 	if v, ok := data["Version"].(map[string]any); ok {
-		li.Version, _ = v["Name"].(string)
+		title, _ := v["Name"].(string)
+		li.Version = versionID(title)
 	}
 	if ms, ok := data["LastPlayed"].(int64); ok && ms > 0 {
 		li.LastPlayed = time.UnixMilli(ms)
@@ -62,6 +66,23 @@ func ReadLevel(worldDir string) (LevelInfo, error) {
 		li.Difficulty = "normal"
 	}
 	return li, nil
+}
+
+var previewRe = regexp.MustCompile(`(?i)^([\d.]+) (Snapshot|Pre-Release|Release Candidate) (\d+)$`)
+
+// versionID turns a version's title, which is what worlds are saved with, into
+// its id: "26.4 Snapshot 9" is 26.4-snapshot-9 and "1.21 Pre-Release 1" is
+// 1.21-pre1. For most versions they're the same.
+func versionID(title string) string {
+	m := previewRe.FindStringSubmatch(title)
+	if m == nil || slices.Contains([]string{"1.14", "1.14.1", "1.14.2"}, m[1]) { // whose ids have spaces too
+		return title
+	}
+	kind := map[string]string{"snapshot": "snapshot", "pre-release": "pre", "release candidate": "rc"}[strings.ToLower(m[2])]
+	if strings.HasPrefix(m[1], "1.") {
+		return m[1] + "-" + kind + m[3]
+	}
+	return m[1] + "-" + kind + "-" + m[3]
 }
 
 func pick(names []string, v any, fallback string) string {

@@ -22,6 +22,8 @@ jobs:
       - run: go test ./...
       - run: go build -o mcspawner${{ runner.os == 'Windows' && '.exe' || '' }} .
       - run: scripts/smoke.sh ./mcspawner
+      - if: runner.os == 'Linux' # an old server words things differently, whatever it runs on
+        run: scripts/smoke.sh ./mcspawner 1.12.2
 
   # The same for a server with a modpack, which downloads a lot more.
   mods:

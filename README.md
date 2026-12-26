@@ -35,6 +35,7 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 - **Memory:** each world can use up to 4 GB unless you change it. mcspawner warns you before
   the running worlds could need more than the computer has.
 - **The computer has to be on and awake** for anyone to play.
+- **Versions:** Minecraft 1.7.10 and newer, snapshots included.
 - **Whitelist:** new worlds only let you in until you add others.
 - **Importing** copies a singleplayer world and never changes the original.
 - **Updating** backs up the world first. Once Minecraft has opened a world in a newer
@@ -44,6 +45,7 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
   that backup's settings, whitelist and Minecraft version, but not an older port.
 - **Deleting** a world makes a final backup and keeps its others. Press `n` to bring it back.
   To remove it for good, delete its folder from `backups` too.
+- **A world marked "damaged"** has a broken settings file. Press `b` to restore a backup.
 - **Java** is downloaded for you and kept separate from any Java you have installed.
   Downloads come from Mojang and Adoptium, and mods from Fabric and Modrinth. All are checked
   against published checksums.

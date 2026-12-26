@@ -62,9 +62,15 @@ type World struct {
 	Version  string `json:"version"`
 	MemoryMB int    `json:"memoryMB"`
 	Fabric   string `json:"-"` // Fabric's version, or empty for vanilla; see MarshalJSON
+	// Owner is the account id that Prepare last made the operator, so that it
+	// notices when the username has been changed since.
+	Owner string `json:"owner,omitempty"`
 	// These are only filled in by Worlds. LastPlayed is zero before the first start.
 	LastPlayed time.Time `json:"-"`
 	Port       int       `json:"-"`
+	// Damaged is set by Find when only the name is certain. All that such a
+	// world can do is go back to a backup.
+	Damaged bool `json:"-"`
 }
 
 func (s Store) WorldsDir() string            { return filepath.Join(s.Root, "worlds") }
@@ -112,7 +118,7 @@ func (s Store) Worlds() ([]World, error) {
 		if !e.IsDir() {
 			continue
 		}
-		if w, err := s.World(e.Name()); err == nil {
+		if w, err := s.Find(e.Name()); err == nil {
 			if info, err := ReadLevel(filepath.Join(s.WorldDir(w.Name), "world")); err == nil {
 				w.LastPlayed = info.LastPlayed
 			}
@@ -135,7 +141,10 @@ func (s Store) World(name string) (World, error) {
 		name = real
 	}
 	if err := ReadJSON(s.worldFile(name), &w); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		switch {
+		case s.holdsWorld(name):
+			return w, fmt.Errorf("%s is damaged, so restore one of its backups (%w)", name, err)
+		case errors.Is(err, os.ErrNotExist):
 			return w, fmt.Errorf("no world called %q", name)
 		}
 		return w, err
@@ -145,6 +154,29 @@ func (s Store) World(name string) (World, error) {
 		w.MemoryMB = DefaultMemoryMB
 	}
 	return w, nil
+}
+
+// Find is like World, but also finds a world whose own file can't be read.
+func (s Store) Find(name string) (World, error) {
+	w, err := s.World(name)
+	if err == nil || ValidName(name) != nil {
+		return w, err
+	}
+	if real := s.findWorld(name); real != "" && s.holdsWorld(real) {
+		return World{Name: real, Damaged: true}, nil
+	}
+	return w, err
+}
+
+// holdsWorld tells a damaged world from a folder that has nothing to do with
+// this app.
+func (s Store) holdsWorld(name string) bool {
+	for _, f := range []string{worldInfo, "server.properties", filepath.Join("world", "level.dat")} {
+		if _, err := os.Stat(filepath.Join(s.WorldDir(name), f)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // findWorld returns the name as it is on disk, ignoring case on every system
@@ -176,8 +208,9 @@ func (s Store) CreateWorld(name, version string) error {
 }
 
 // CreateWorldWith also takes server.properties values that differ from the
-// defaults. Some, such as the seed, only matter before the first start.
-func (s Store) CreateWorldWith(w World, props map[string]string) error {
+// defaults. Some, such as the seed, only matter before the first start. Fill
+// can put more files in the world's folder before anyone sees it.
+func (s Store) CreateWorldWith(w World, props map[string]string, fill ...func(dir string) error) error {
 	if err := s.checkFree(w.Name); err != nil {
 		return err
 	}
@@ -186,12 +219,34 @@ func (s Store) CreateWorldWith(w World, props map[string]string) error {
 			return err
 		}
 	}
+	tmp := s.staging("new", w.Name)
+	if err := os.RemoveAll(tmp); err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	for _, f := range fill {
+		if err := f(tmp); err != nil {
+			return err
+		}
+	}
+	return s.place(tmp, w, props)
+}
+
+// place finishes a new world that was put together in a staging folder, so
+// that there's never half of one.
+func (s Store) place(tmp string, w World, props map[string]string) error {
 	placing.Lock()
 	defer placing.Unlock()
+	if err := s.checkFree(w.Name); err != nil { // it may have taken a while
+		return err
+	}
+	if err := s.writeWorldFiles(tmp, w, props); err != nil {
+		return err
+	}
 	if err := s.setAside(w.Name); err != nil {
 		return err
 	}
-	return s.writeWorldFiles(s.WorldDir(w.Name), w, props)
+	return Rename(tmp, s.WorldDir(w.Name))
 }
 
 func (s Store) writeWorldFiles(dir string, w World, extra map[string]string) error {
@@ -213,8 +268,7 @@ func (s Store) writeWorldFiles(dir string, w World, extra map[string]string) err
 	return WriteJSON(filepath.Join(dir, worldInfo), w)
 }
 
-// Prepare writes the files a server needs before it can start. It never
-// overwrites an existing whitelist or operator list.
+// Prepare writes the files a server needs before it can start.
 func (s Store) Prepare(name string, c Config) error {
 	if !c.EULAAccepted {
 		return errors.New("the Minecraft EULA has not been accepted yet")
@@ -223,33 +277,14 @@ func (s Store) Prepare(name string, c Config) error {
 	if err := os.WriteFile(filepath.Join(dir, "eula.txt"), []byte("eula=true\n"), 0o644); err != nil {
 		return err
 	}
-	if w, err := s.World(name); err != nil {
+	w, err := s.World(name)
+	if err != nil {
 		return err
-	} else if err := s.spell(w); err != nil {
+	}
+	if err := s.spell(w); err != nil {
 		return err
 	}
-	if c.Owner.UUID == "" {
-		return nil
-	}
-	type op struct {
-		Player
-		Level               int  `json:"level"`
-		BypassesPlayerLimit bool `json:"bypassesPlayerLimit"`
-	}
-	for file, v := range map[string]any{
-		"whitelist.json": []Player{c.Owner},
-		"ops.json":       []op{{Player: c.Owner, Level: 4}},
-	} {
-		p := filepath.Join(dir, file)
-		// The server creates these as empty lists, so treat that as unset.
-		if b, err := os.ReadFile(p); err == nil && strings.Join(strings.Fields(string(b)), "") != "[]" {
-			continue
-		}
-		if err := WriteJSON(p, v); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.welcome(w, c.Owner)
 }
 
 func ReadJSON(path string, v any) error {
@@ -281,14 +316,14 @@ func writeFile(path, text string) error {
 	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
 		return err
 	}
-	return rename(tmp, path)
+	return Rename(tmp, path)
 }
 
-// rename keeps trying for a moment on Windows, where it fails while another
+// Rename keeps trying for a moment on Windows, where it fails while another
 // program, such as a virus scanner, has one of the files open.
-func rename(from, to string) error {
+func Rename(from, to string) error {
 	err := os.Rename(from, to)
-	for i := 0; i < 10 && err != nil && !errors.Is(err, os.ErrNotExist) && runtime.GOOS == "windows"; i++ {
+	for i := 0; i < 30 && err != nil && !errors.Is(err, os.ErrNotExist) && runtime.GOOS == "windows"; i++ {
 		time.Sleep(50 * time.Millisecond)
 		err = os.Rename(from, to)
 	}

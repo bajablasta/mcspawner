@@ -18,7 +18,7 @@ type DeletedWorld struct {
 
 // Delete backs a world up one last time, then removes it. Its backups stay.
 func (s Store) Delete(name string, progress func(int)) error {
-	b, err := s.Backup(name, BeforeDelete, progress, nil)
+	_, err := s.Backup(name, BeforeDelete, progress, nil)
 	if err != nil {
 		return fmt.Errorf("couldn't make a final backup, so nothing was deleted: %w", err)
 	}
@@ -27,11 +27,11 @@ func (s Store) Delete(name string, progress func(int)) error {
 		return err
 	}
 	// Moving it first means a file that's in use can't leave half a world.
-	if err := rename(s.WorldDir(name), gone); err != nil {
+	if err := Rename(s.WorldDir(name), gone); err != nil {
 		return fmt.Errorf("the world's files are in use, so nothing was deleted: %w", err)
 	}
 	os.RemoveAll(gone) // anything left over goes at the next start
-	return s.Prune(name, b.File)
+	return nil
 }
 
 // DeletedWorlds lists what can be brought back, most recent first.
@@ -87,11 +87,11 @@ func (s Store) Undelete(dir, name string, progress func(int)) error {
 				return err
 			}
 		}
-		if err := rename(s.BackupDir(dir), s.BackupDir(name)); err != nil {
+		if err := Rename(s.BackupDir(dir), s.BackupDir(name)); err != nil {
 			return err
 		}
 	}
-	return rename(tmp, s.WorldDir(name))
+	return Rename(tmp, s.WorldDir(name))
 }
 
 // unpackBackup unpacks into a fresh folder and checks that a world is in it.
@@ -129,7 +129,7 @@ func (s Store) setAside(name string) error {
 		for i := 2; ; i++ {
 			to := fmt.Sprintf("%s~%d", from, i)
 			if _, err := os.Stat(to); errors.Is(err, os.ErrNotExist) {
-				if err := rename(from, to); err != nil {
+				if err := Rename(from, to); err != nil {
 					return err
 				}
 				break

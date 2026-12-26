@@ -91,8 +91,10 @@ func (s Store) Mods(name string) ([]Mod, error) {
 	return mods, err
 }
 
-func (s Store) SaveMods(name string, mods []Mod) error {
-	return WriteJSON(filepath.Join(s.WorldDir(name), modsInfo), mods)
+func (s Store) SaveMods(name string, mods []Mod) error { return saveMods(s.WorldDir(name), mods) }
+
+func saveMods(world string, mods []Mod) error {
+	return WriteJSON(filepath.Join(world, modsInfo), mods)
 }
 
 // HandMods lists the files somebody put in a world's own mods folder. Fabric

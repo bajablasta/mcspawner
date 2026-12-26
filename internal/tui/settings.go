@@ -17,13 +17,6 @@ import (
 	sup "mcspawner/internal/supervisor"
 )
 
-type versionsMsg struct {
-	id                  int
-	world, current      string
-	releases, snapshots []string
-	err                 error
-}
-
 // form is where a settings screen reads and writes: a world on disk, or a
 // draft of one that hasn't been created yet.
 type form struct {
@@ -210,7 +203,10 @@ func (m *model) apply(f form, key, value string) {
 		}
 	case value != "false" || f.get(key, "") == "false":
 	case key == "online-mode":
-		title, hint = "Turn off account checks?", "Anyone who can reach this computer could join using your name."
+		title, hint = "Turn off account checks?", "Anyone who can reach this computer could then join using any name."
+		if f.get("white-list", "") == "true" {
+			hint = "The whitelist goes by account, so it will keep out everyone on it, you included. Without a whitelist, anyone who can reach this computer could join using any name."
+		}
 	case key == "white-list":
 		title, hint = "Turn off the whitelist?", "Anyone with a Minecraft account who can reach this computer could join."
 	}
@@ -270,9 +266,9 @@ func (m *model) versions(name, current string) tea.Cmd {
 		m.say("Stop "+name+" before changing its version.", true)
 		return nil
 	}
+	back := func(m *model) { m.settings(name) }
 	if _, err := store.ReadLevel(filepath.Join(m.store.WorldDir(name), "world")); errors.Is(err, os.ErrNotExist) {
 		// There's no world data to damage yet, so offer everything.
-		back := func(m *model) { m.settings(name) }
 		return m.pickVersion(versionPicker{world: name, current: current, note: "This world hasn't been started yet, so it can use any version.", back: back, picked: func(m *model, id string) {
 			m.settings(name)
 			if id != "" && id != current {
@@ -280,23 +276,12 @@ func (m *model) versions(name, current string) tea.Cmd {
 			}
 		}})
 	}
-	m.versionList(name, nil, "Looking up versions...")
-	m.list.loading = true
-	id := m.lookup
-	return func() tea.Msg {
-		v := versionsMsg{id: id, world: name, current: current}
-		v.releases, v.snapshots, v.err = fetch.Versions(context.Background(), current)
+	return m.look("Minecraft version for "+name, "Looking up versions...", back, func(ctx context.Context) (func(*model), error) {
+		releases, snapshots, err := fetch.Versions(ctx, current)
 		other := func(id string) bool { return id == current }
-		v.releases, v.snapshots = slices.DeleteFunc(v.releases, other), slices.DeleteFunc(v.snapshots, other)
-		return v
-	}
-}
-
-type releasesMsg struct {
-	id                  int
-	releases, snapshots []string
-	err                 error
-	show                func(m *model, releases, snapshots []string)
+		releases, snapshots = slices.DeleteFunc(releases, other), slices.DeleteFunc(snapshots, other)
+		return func(m *model) { m.listNewer(name, current, releases, snapshots) }, err
+	})
 }
 
 type versionPicker struct {
@@ -311,94 +296,60 @@ type versionPicker struct {
 // pickVersion lists releases and lets other versions be typed in. An import
 // only gets versions that won't damage the world, starting at the newest.
 func (m *model) pickVersion(p versionPicker) tea.Cmd {
-	title, current, mark := "Minecraft version for "+p.world, p.current, "current"
-	back, picked := p.back, p.picked
-	if p.importing {
-		mark = "last played"
-	}
-	m.pick(title, nil)
-	m.list.note, m.list.back, m.list.loading = "Looking up versions...", back, true
-	lookup := m.lookup
-	var show func(m *model, releases, snapshots []string)
-	show = func(m *model, releases, snapshots []string) {
-		items := []item{{label: "Type a version", run: func(m *model) tea.Cmd {
-			m.ask(title, "A release or snapshot, such as 26.3 or 26.4-snapshot-6.", current, func(m *model, id string) tea.Cmd {
-				picked(m, id)
-				return nil
-			})
-			m.question.back = back
-			return nil
-		}}}
-		at := 0
-		add := func(heading string, ids []string) {
-			for i, id := range ids {
-				it := item{label: id, run: func(m *model) tea.Cmd { picked(m, id); return nil }}
-				if i == 0 {
-					it.heading = heading
-				}
-				if id == current {
-					at, it.detail = len(items), mark
-				}
-				items = append(items, it)
-			}
-		}
-		add("Releases", m.shown(releases, current))
-		add("Snapshots", m.shown(snapshots, current))
-		m.pick(title, items)
-		if p.importing {
-			at = 1
-		}
-		m.list.note, m.list.back, m.list.selected = p.note, back, min(at, len(items)-1)
-		m.versionToggle(releases, snapshots, func(m *model) { show(m, releases, snapshots) })
-	}
-	return func() tea.Msg {
+	return m.look("Minecraft version for "+p.world, "Looking up versions...", p.back, func(ctx context.Context) (func(*model), error) {
 		oldest := ""
 		if p.importing {
-			oldest = current
+			oldest = p.current
 		}
-		releases, snapshots, err := fetch.Versions(context.Background(), oldest)
+		releases, snapshots, err := fetch.Versions(ctx, oldest)
 		if p.fabric && err == nil {
 			var games map[string]bool
-			games, err = fetch.FabricGames(context.Background())
+			games, err = fetch.FabricGames(ctx)
 			not := func(id string) bool { return !games[id] }
 			releases, snapshots = slices.DeleteFunc(releases, not), slices.DeleteFunc(snapshots, not)
 		}
-		return releasesMsg{lookup, releases, snapshots, err, show}
-	}
+		return func(m *model) { m.listVersions(p, releases, snapshots) }, err
+	})
 }
 
-func (m *model) showReleases(r releasesMsg) {
-	switch {
-	case m.movedOn(r.id):
-	case r.err != nil:
-		m.list.note = "Couldn't look up versions: " + r.err.Error()
-	default:
-		r.show(m, r.releases, r.snapshots)
+func (m *model) listVersions(p versionPicker, releases, snapshots []string) {
+	title, mark := "Minecraft version for "+p.world, "current"
+	if p.importing {
+		mark = "last played"
 	}
+	items := []item{{label: "Type a version", run: func(m *model) tea.Cmd {
+		m.ask(title, "A release or snapshot, such as 26.3 or 26.4-snapshot-6.", p.current, func(m *model, id string) tea.Cmd {
+			p.picked(m, id)
+			return nil
+		})
+		m.question.back = p.back
+		return nil
+	}}}
+	at := 0
+	add := func(heading string, ids []string) {
+		for i, id := range ids {
+			it := item{label: id, run: func(m *model) tea.Cmd { p.picked(m, id); return nil }}
+			if i == 0 {
+				it.heading = heading
+			}
+			if id == p.current {
+				at, it.detail = len(items), mark
+			}
+			items = append(items, it)
+		}
+	}
+	add("Releases", m.shown(releases, p.current))
+	add("Snapshots", m.shown(snapshots, p.current))
+	m.pick(title, items)
+	if p.importing {
+		at = 1
+	}
+	m.list.note, m.list.back, m.list.selected = p.note, p.back, min(at, len(items)-1)
+	m.versionToggle(releases, snapshots, func(m *model) { m.listVersions(p, releases, snapshots) })
 }
 
-func (m *model) versionList(name string, items []item, note string) {
-	m.pick("Minecraft version for "+name, items)
-	m.list.note = note
-	m.list.back = func(m *model) { m.settings(name) }
-}
-
-func (m *model) showVersions(v versionsMsg) {
-	if m.movedOn(v.id) {
-		return
-	}
-	if v.err != nil {
-		m.versionList(v.world, nil, "Couldn't look up versions: "+v.err.Error())
-		return
-	}
-	if len(v.releases)+len(v.snapshots) == 0 {
-		m.versionList(v.world, nil, v.world+" is on "+v.current+", the newest version. A world that has been played can't go back to an older one.")
-		return
-	}
-	m.listNewer(v)
-}
-
-func (m *model) listNewer(v versionsMsg) {
+// listNewer offers the versions that a world that has been played can move to.
+func (m *model) listNewer(name, current string, releases, snapshots []string) {
 	var items []item
 	add := func(heading string, ids []string) {
 		for i, id := range ids {
@@ -406,19 +357,24 @@ func (m *model) listNewer(v versionsMsg) {
 				heading = ""
 			}
 			items = append(items, item{label: id, heading: heading, run: func(m *model) tea.Cmd {
-				m.confirm(fmt.Sprintf("Update %s to %s?", v.world, id), "It's backed up first. Afterwards, the only way back is that backup, and you'll need to play in "+id+".", func(m *model, _ string) tea.Cmd {
-					m.send(sup.Request{Op: "update", World: v.world, Version: id})
+				m.confirm(fmt.Sprintf("Update %s to %s?", name, id), "It's backed up first. Afterwards, the only way back is that backup, and you'll need to play in "+id+".", func(m *model, _ string) tea.Cmd {
+					m.send(sup.Request{Op: "update", World: name, Version: id})
 					return nil
 				}, nil)
-				m.question.back = func(m *model) { m.settings(v.world) }
+				m.question.back = func(m *model) { m.settings(name) }
 				return nil
 			}})
 		}
 	}
-	add("Releases", m.shown(v.releases, ""))
-	add("Snapshots", m.shown(v.snapshots, ""))
-	m.versionList(v.world, items, "Now on "+v.current+".")
-	m.versionToggle(v.releases, v.snapshots, func(m *model) { m.listNewer(v) })
+	add("Releases", m.shown(releases, ""))
+	add("Snapshots", m.shown(snapshots, ""))
+	m.pick("Minecraft version for "+name, items)
+	m.list.back = func(m *model) { m.settings(name) }
+	m.list.note = "Now on " + current + "."
+	if len(items) == 0 {
+		m.list.note = name + " is on " + current + ", the newest version. A world that has been played can't go back to an older one."
+	}
+	m.versionToggle(releases, snapshots, func(m *model) { m.listNewer(name, current, releases, snapshots) })
 }
 
 const recentVersions = 8

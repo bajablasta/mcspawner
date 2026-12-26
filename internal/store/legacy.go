@@ -66,6 +66,10 @@ func before(version string, minor int, snapshot string) bool {
 	return len(version) >= 5 && version[2] == 'w' && version[:5] < snapshot
 }
 
+// SavesOnStop reports whether a server that was told to hold off saving still
+// saves when it stops. Up to 1.8.9 they don't.
+func SavesOnStop(version string) bool { return !before(version, 9, "16w08") }
+
 // spell rewrites the settings that a world's version would misread.
 func (s Store) spell(w World) error {
 	b, err := os.ReadFile(s.propsFile(w.Name))

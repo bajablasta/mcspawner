@@ -89,9 +89,13 @@ func (s *server) setTask(task string) {
 
 // claim starts a task that needs its world to be stopped.
 func (sv *supervisor) claim(name, verb, doing string) (*server, store.World, error) {
+	return sv.claimFound(sv.store.World, name, verb, doing)
+}
+
+func (sv *supervisor) claimFound(find func(string) (store.World, error), name, verb, doing string) (*server, store.World, error) {
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
-	w, err := sv.store.World(name)
+	w, err := find(name)
 	if err != nil {
 		return nil, w, err
 	}
@@ -146,6 +150,7 @@ func (sv *supervisor) whileQuiet(verb, name string, copy func(w store.World, pro
 	proc := s.proc
 	saved := make(chan struct{})
 	s.saved, s.copying = saved, true
+	sv.record() // before it holds off, in case this supervisor dies meanwhile
 	_, err = io.WriteString(s.stdin, "save-off\nsave-all flush\n")
 	sv.mu.Unlock()
 	defer func() {
@@ -155,6 +160,7 @@ func (sv *supervisor) whileQuiet(verb, name string, copy func(w store.World, pro
 		if s.proc == proc && s.stdin != nil {
 			io.WriteString(s.stdin, "save-on\n")
 		}
+		sv.record()
 	}()
 	if err != nil {
 		return err
@@ -180,10 +186,8 @@ func (sv *supervisor) whileQuiet(verb, name string, copy func(w store.World, pro
 
 func (sv *supervisor) backup(name string) (b store.Backup, err error) {
 	err = sv.whileQuiet("Backing up", name, func(w store.World, progress func(int), check func() error) error {
-		if b, err = sv.store.Backup(w.Name, store.Manual, progress, check); err != nil {
-			return err
-		}
-		return sv.store.Prune(w.Name, "")
+		b, err = sv.store.Backup(w.Name, store.Manual, progress, check)
+		return err
 	})
 	return b, err
 }
@@ -262,14 +266,10 @@ func (sv *supervisor) update(name, version string) error {
 	if saved == "" && errors.Is(err, os.ErrNotExist) {
 		return sv.store.SetVersion(w.Name, version) // never started: nothing to back up
 	}
-	b, err := sv.store.Backup(w.Name, store.BeforeUpdate, s.progress("Backing up "+w.Name), nil)
-	if err != nil {
+	if _, err := sv.store.Backup(w.Name, store.BeforeUpdate, s.progress("Backing up "+w.Name), nil); err != nil {
 		return fmt.Errorf("couldn't back up %s, so it wasn't updated: %w", w.Name, err)
 	}
-	if err := sv.store.SetVersion(w.Name, version); err != nil {
-		return err
-	}
-	return sv.store.Prune(w.Name, b.File)
+	return sv.store.SetVersion(w.Name, version)
 }
 
 // set changes one setting. The lock must be held.
@@ -327,7 +327,7 @@ func (sv *supervisor) separate(name string) (string, error) {
 }
 
 func (sv *supervisor) restore(name, file string) error {
-	s, w, err := sv.claim(name, "Restoring", "restoring")
+	s, w, err := sv.claimFound(sv.store.Find, name, "Restoring", "restoring") // even a damaged one
 	if err != nil {
 		return err
 	}
@@ -358,7 +358,7 @@ func (sv *supervisor) claimNew(name, task string) (*server, error) {
 	}
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
-	if w, err := sv.store.World(name); err == nil {
+	if w, err := sv.store.Find(name); err == nil {
 		return nil, fmt.Errorf("a world called %q already exists", w.Name)
 	}
 	s := sv.server(name)

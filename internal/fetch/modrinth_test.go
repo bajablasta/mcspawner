@@ -156,3 +156,21 @@ func TestMavenPath(t *testing.T) {
 		}
 	}
 }
+
+// The explanation is extra, so it mustn't cost the results.
+func TestSearchWithoutOthers(t *testing.T) {
+	fakeModrinth(t)
+	real := modrinth
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.FormValue("facets"), "categories:fabric") {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		http.Redirect(w, r, real+r.URL.String(), http.StatusFound)
+	}))
+	defer srv.Close()
+	modrinth = srv.URL
+	if f, err := SearchMods(context.Background(), "x", "1.21.1", 0); err != nil || len(f.Mods) != 3 || len(f.Others) != 0 {
+		t.Fatalf("%+v %v", f, err)
+	}
+}

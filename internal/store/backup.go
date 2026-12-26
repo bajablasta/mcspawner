@@ -6,9 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -57,15 +58,32 @@ func (s Store) Backups(name string) ([]Backup, error) {
 		if err != nil || infoErr != nil {
 			continue
 		}
+		// The name has the local time, which jumps when the clocks change or the
+		// computer travels. The file's own time doesn't, but it's only right
+		// if nothing has rewritten the file since.
+		if made := info.ModTime().Truncate(time.Second); made.Sub(t).Abs() < 26*time.Hour {
+			t = made
+		}
 		out = append(out, Backup{File: e.Name(), Kind: strings.TrimPrefix(base[len(stampLayout):], "_"), Time: t, Size: info.Size()})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].File > out[j].File })
+	slices.SortFunc(out, func(a, b Backup) int {
+		if c := b.Time.Compare(a.Time); c != 0 {
+			return c
+		}
+		return strings.Compare(b.File, a.File)
+	})
 	return out, nil
 }
 
-// Backup archives a world's whole folder except its logs and what Fabric can make again. If check fails once
-// the files are read, the archive is thrown away.
+// Backup archives a world's whole folder except its logs and what Fabric can
+// make again. If check fails once the files are read, the archive is thrown
+// away. Afterwards, the oldest backups make room.
 func (s Store) Backup(name, kind string, progress func(int), check func() error) (Backup, error) {
+	return s.backup(name, kind, "", progress, check)
+}
+
+// backup never removes the older one named keep.
+func (s Store) backup(name, kind, keep string, progress func(int), check func() error) (Backup, error) {
 	var b Backup
 	root := s.WorldDir(name)
 	files, total, err := listFiles(root, func(rel string) bool { return rel == "logs" || rel == fabricCache })
@@ -95,11 +113,17 @@ func (s Store) Backup(name, kind string, progress func(int), check func() error)
 			return b, err
 		}
 	}
-	if err := os.Rename(tmp, dest); err != nil {
+	if err := Rename(tmp, dest); err != nil {
 		return b, err
 	}
+	os.Chtimes(dest, b.Time, b.Time) // see Backups
 	if st, err := os.Stat(dest); err == nil {
 		b.Size = st.Size()
+	}
+	// One that's in use, such as by a program that syncs the folder, goes next
+	// time. That's no reason to call off whatever this backup was made for.
+	if err := s.prune(name, b.File, keep); err != nil {
+		log.Printf("old backups of %s: %v", name, err)
 	}
 	return b, nil
 }
@@ -114,7 +138,7 @@ func writeZip(path string, files []worldFile, total int64, progress func(int)) (
 	zw.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, flate.BestSpeed) })
 	var done int64
 	for _, f := range files {
-		if err := addFile(zw, f); err != nil {
+		if err := addFile(zw, f); err != nil && !gone(f.path) {
 			return err
 		}
 		done += f.size
@@ -140,14 +164,14 @@ func addFile(zw *zip.Writer, f worldFile) error {
 	return err
 }
 
-// Prune deletes all but the newest backups, never touching the one named keep.
-func (s Store) Prune(name, keep string) error {
+// prune deletes all but the newest backups, never touching the ones to keep.
+func (s Store) prune(name string, keep ...string) error {
 	list, err := s.Backups(name)
 	if err != nil {
 		return err
 	}
 	for _, b := range list[min(len(list), KeepBackups):] {
-		if b.File != keep {
+		if !slices.Contains(keep, b.File) {
 			err = errors.Join(err, os.Remove(filepath.Join(s.BackupDir(name), b.File)))
 		}
 	}
@@ -165,7 +189,7 @@ func (s Store) Restore(name, file string, progress func(int)) error {
 	if err := s.unpackBackup(name, file, tmp, func(p int) { progress(p / 2) }); err != nil {
 		return err
 	}
-	if _, err := s.Backup(name, BeforeRestore, func(p int) { progress(50 + p/2) }, nil); err != nil {
+	if _, err := s.backup(name, BeforeRestore, file, func(p int) { progress(50 + p/2) }, nil); err != nil {
 		return fmt.Errorf("couldn't back up the current world, so nothing was changed: %w", err)
 	}
 	old := s.staging("old", name)
@@ -176,7 +200,7 @@ func (s Store) Restore(name, file string, progress func(int)) error {
 		return err
 	}
 	os.RemoveAll(old) // can take a while, so not while holding the lock
-	return s.Prune(name, file)
+	return nil
 }
 
 // swap puts a restored world in place, and the current one in old.
@@ -193,11 +217,11 @@ func (s Store) swap(name, tmp, old string) error {
 	if err != nil {
 		return err
 	}
-	if err := rename(s.WorldDir(name), old); err != nil {
+	if err := Rename(s.WorldDir(name), old); err != nil {
 		return fmt.Errorf("the world's files are in use, so nothing was changed: %w", err)
 	}
-	if err := rename(tmp, s.WorldDir(name)); err != nil {
-		return errors.Join(err, rename(old, s.WorldDir(name)))
+	if err := Rename(tmp, s.WorldDir(name)); err != nil {
+		return errors.Join(err, Rename(old, s.WorldDir(name)))
 	}
 	return nil
 }
@@ -254,10 +278,10 @@ func (s Store) Recover() error {
 		path := filepath.Join(s.WorldsDir(), e.Name())
 		if name, ok := strings.CutPrefix(e.Name(), ".old-"); ok {
 			if _, err := os.Stat(s.WorldDir(name)); errors.Is(err, os.ErrNotExist) {
-				errs = errors.Join(errs, os.Rename(path, s.WorldDir(name)))
+				errs = errors.Join(errs, Rename(path, s.WorldDir(name)))
 				continue
 			}
-		} else if !strings.HasPrefix(e.Name(), ".import-") && !strings.HasPrefix(e.Name(), ".restore-") && !strings.HasPrefix(e.Name(), ".deleted-") {
+		} else if !slices.ContainsFunc([]string{".new-", ".import-", ".restore-", ".deleted-"}, func(step string) bool { return strings.HasPrefix(e.Name(), step) }) {
 			continue
 		}
 		errs = errors.Join(errs, os.RemoveAll(path))

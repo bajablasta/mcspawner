@@ -142,7 +142,7 @@ func TestPruneKeepsNewestAndNamed(t *testing.T) {
 		}
 		write(t, filepath.Join(s.BackupDir("W"), n), "z")
 	}
-	if err := s.Prune("W", first); err != nil {
+	if err := s.prune("W", first); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := s.Backups("W")

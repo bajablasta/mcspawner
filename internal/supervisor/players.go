@@ -63,13 +63,17 @@ func (sv *supervisor) allow(world, player string, add bool) (string, error) {
 	case !live && add:
 		err = sv.store.Allow(w.Name, cfg.Owner, p)
 	case !live:
-		err = sv.store.Disallow(w.Name, cfg.Owner, p)
+		err = sv.store.Disallow(w.Name, p)
 	case s.state.Phase != Running:
 		err = fmt.Errorf("%s is %s; try again in a moment", w.Name, s.state.Phase)
 	case s.stdin == nil:
 		err = fmt.Errorf("restart %s first, since its console is out of reach", w.Name)
 	default:
-		_, err = io.WriteString(s.stdin, "whitelist "+verb+" "+p.Name+"\n")
+		command := "whitelist " + verb + " " + p.Name + "\n"
+		if !add && sv.store.IsOp(w.Name, p) { // operators get in whatever the whitelist says
+			command = "deop " + p.Name + "\n" + command
+		}
+		_, err = io.WriteString(s.stdin, command)
 	}
 	sv.mu.Unlock()
 	if err != nil || !live {
@@ -77,7 +81,7 @@ func (sv *supervisor) allow(world, player string, add bool) (string, error) {
 	}
 	// The server saves its list once it has made the change.
 	for range 50 {
-		if list, err := sv.store.Whitelist(w.Name, store.Player{}); err == nil && store.Listed(list, p) == add {
+		if list, err := sv.store.Whitelist(w.Name, store.Player{}); err == nil && store.Listed(list, p) == add && (add || !sv.store.IsOp(w.Name, p)) {
 			return done, nil
 		}
 		time.Sleep(100 * time.Millisecond)

@@ -82,17 +82,9 @@ func (s Store) Import(src, name, version string, progress func(int)) error {
 	if err := copyTree(src, filepath.Join(tmp, "world"), progress); err != nil {
 		return err
 	}
-	placing.Lock()
-	defer placing.Unlock()
 	// Carry over what the server would otherwise reset from its own settings.
 	extra := map[string]string{"gamemode": info.GameMode, "difficulty": info.Difficulty, "hardcore": fmt.Sprint(info.Hardcore)}
-	if err := s.writeWorldFiles(tmp, World{Name: name, Version: version}, extra); err != nil {
-		return err
-	}
-	if err := s.setAside(name); err != nil {
-		return err
-	}
-	return rename(tmp, s.WorldDir(name))
+	return s.place(tmp, World{Name: name, Version: version}, extra)
 }
 
 // lockSave takes the same lock Minecraft holds while a world is open.
@@ -118,8 +110,12 @@ type worldFile struct {
 }
 
 // listFiles skips lock files, which are recreated and can't be read while held.
+// A running server may delete files meanwhile, so those are skipped as well.
 func listFiles(root string, skip func(rel string) bool) (files []worldFile, total int64, err error) {
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if p != root && errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -140,6 +136,9 @@ func listFiles(root string, skip func(rel string) bool) (files []worldFile, tota
 			return fmt.Errorf("%s is a link, which isn't supported", rel)
 		}
 		info, err := d.Info()
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -157,7 +156,7 @@ func copyTree(src, dst string, progress func(int)) error {
 	}
 	var done int64
 	for _, f := range files {
-		if err := copyFile(f.path, filepath.Join(dst, f.rel)); err != nil {
+		if err := copyFile(f.path, filepath.Join(dst, f.rel)); err != nil && !gone(f.path) {
 			return err
 		}
 		done += f.size
@@ -166,15 +165,20 @@ func copyTree(src, dst string, progress func(int)) error {
 	return nil
 }
 
+func gone(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, os.ErrNotExist)
+}
+
 func copyFile(src, dst string) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
 	out, err := os.Create(dst)
 	if err != nil {
 		return err

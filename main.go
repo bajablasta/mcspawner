@@ -117,7 +117,7 @@ func run(args []string) error {
 	case "backup":
 		return control(s, supervisor.Request{Op: "backup", World: rest}, "")
 	case "backups":
-		w, err := s.World(rest)
+		w, err := s.Find(rest)
 		if err != nil {
 			return err
 		}
@@ -478,4 +478,7 @@ func printState(st supervisor.State) {
 		port = fmt.Sprintf("port %d, ", st.Port)
 	}
 	fmt.Printf("%s: %s (%s), %spid %d, %d players, %d MB\n", st.Phase, st.World, st.Version, port, st.PID, len(st.Players), st.MemoryBytes>>20)
+	if p := st.SavingProblem(); p != "" {
+		fmt.Println(p)
+	}
 }

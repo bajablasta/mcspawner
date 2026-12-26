@@ -46,9 +46,7 @@ func (m *model) findNewer() tea.Cmd {
 	if len(keys) == 0 {
 		return nil
 	}
-	if m.newer == nil {
-		m.newer = newerMsg{}
-	}
+
 	for _, k := range keys {
 		m.newer[k] = fetch.ModVersion{} // being looked up
 	}

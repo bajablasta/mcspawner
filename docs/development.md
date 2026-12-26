@@ -8,6 +8,7 @@ You need [Go](https://go.dev/dl/), plus Bash for the end-to-end test. On Windows
 go test ./...
 go build -o mcspawner .              # mcspawner.exe on Windows
 scripts/smoke.sh ./mcspawner         # runs a real server in a throwaway folder
+scripts/smoke.sh ./mcspawner 1.12.2  # the same on an old version
 scripts/smoke-mods.sh ./mcspawner    # the same with the Cobblemon modpack
 ```
 

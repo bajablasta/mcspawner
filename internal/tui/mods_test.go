@@ -128,17 +128,31 @@ func TestLateLookup(t *testing.T) {
 	}
 }
 
-// Nor may one kind of lookup answer another's list.
-func TestLateVersions(t *testing.T) {
+// The form for a new world waits for the newest version, but not for somebody
+// who has gone elsewhere since.
+func TestNewWorldDoesntPopUp(t *testing.T) {
 	m := modded(t)
-	m.store.CreateWorld("V", "26.4.1")
-	m.pickVersion(versionPicker{world: "V", back: (*model).goHome})
-	old := m.lookup
-	m.look("search", "", (*model).goHome, nil)
-	m.Update(versionsMsg{id: old, world: "V"})
-	m.Update(releasesMsg{id: old, show: func(m *model, _, _ []string) { m.pick("versions", nil) }})
-	if m.list.title != "search" || !m.list.loading {
-		t.Fatal(m.list.title)
+	m.newWorld()
+	if m.question.yes(m, "Fresh"); m.screen != pick || !m.list.loading {
+		t.Fatal("doesn't show that it's looking")
+	}
+	id := m.lookup
+	m.pickKey("esc")
+	m.homeKey("c")
+	m.Update(lookupMsg{id: id, show: func(m *model) { m.startDraft("Fresh", "26.4.1") }})
+	if m.screen != console {
+		t.Fatal("left the console by itself")
+	}
+}
+
+// An answer can arrive just after the hourly recheck has forgotten the rest.
+func TestLateNewerPack(t *testing.T) {
+	m := modded(t)
+	m.update(recheckPacksMsg{})
+	key := packKey{"pack", "1", "1.21.1"}
+	m.update(newerMsg{key: fetch.ModVersion{ID: "2"}})
+	if m.newer[key].ID != "2" {
+		t.Fatal(m.newer)
 	}
 }
 

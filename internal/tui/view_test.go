@@ -21,7 +21,7 @@ import (
 )
 
 func phone(t *testing.T) *model {
-	m := &model{store: store.Store{Root: t.TempDir()}, input: textinput.New(), view: viewport.New(), away: away{ip: "100.64.123.123"}}
+	m := &model{store: store.Store{Root: t.TempDir()}, newer: newerMsg{}, input: textinput.New(), view: viewport.New(), away: away{ip: "100.64.123.123"}}
 	m.view.SoftWrap = true
 	m.worlds = []store.World{{Name: "Shaolin", Version: "26.4.1"}, {Name: "A really quite long world name", Version: "26.4-snapshot-6"}}
 	m.event(sup.Event{Protocol: 1})
@@ -182,13 +182,17 @@ func TestDraftVersionList(t *testing.T) {
 	m := phone(t)
 	m.startDraft("Fresh", "26.4.1")
 	m.setDraft("level-seed", "7")
-	m.pickKey("down")                         // past the type
-	msg := m.pickKey("enter")().(releasesMsg) // needs the network, like the app
+	m.pickKey("down")                       // past the type
+	msg := m.pickKey("enter")().(lookupMsg) // needs the network, like the app
 	if msg.err != nil {
 		t.Skip(msg.err)
 	}
-	msg.releases, msg.snapshots = []string{"26.4.1", "26.4", "26.3"}, []string{"26.5-snapshot-1", "26.4-rc-1"}
-	m.showReleases(msg)
+	m.looked(msg)
+	if m.list.items[m.list.selected].label != "26.4.1" {
+		t.Fatalf("starts on %q", m.list.items[m.list.selected].label)
+	}
+	p := versionPicker{world: "Fresh", current: "26.4.1", back: (*model).newWorldForm, picked: func(m *model, id string) { m.setDraft(draftVersion, id) }}
+	m.listVersions(p, []string{"26.4.1", "26.4", "26.3"}, []string{"26.5-snapshot-1", "26.4-rc-1"})
 	if m.list.items[m.list.selected].label != "26.4.1" {
 		t.Fatalf("starts on %q", m.list.items[m.list.selected].label)
 	}
@@ -211,11 +215,11 @@ func TestDraftVersionList(t *testing.T) {
 
 func TestImportVersionList(t *testing.T) {
 	m := phone(t)
-	msg := m.importAs(store.Save{Name: "S", Info: store.LevelInfo{Version: "26.3"}}, "S")().(releasesMsg)
+	msg := m.importAs(store.Save{Name: "S", Info: store.LevelInfo{Version: "26.3"}}, "S")().(lookupMsg)
 	if msg.err != nil {
 		t.Skip(msg.err)
 	}
-	m.showReleases(msg)
+	m.looked(msg)
 	items := m.list.items
 	var played []string
 	for _, it := range items {
@@ -257,9 +261,7 @@ func TestVersionToggle(t *testing.T) {
 	}
 	count := func() int { return len(m.list.items) }
 	m.startDraft("Fresh", "r15")
-	msg := m.pickVersion(versionPicker{world: "Fresh", current: "r15", back: (*model).newWorldForm, picked: func(*model, string) {}})().(releasesMsg)
-	msg.releases, msg.snapshots, msg.err = rel, snap, nil
-	m.showReleases(msg)
+	m.listVersions(versionPicker{world: "Fresh", current: "r15", back: (*model).newWorldForm, picked: func(*model, string) {}}, rel, snap)
 	if count() != 1+8+1+8 || m.list.items[m.list.selected].label != "r15" {
 		t.Fatalf("%d rows, on %s", count(), m.list.items[m.list.selected].label)
 	}
@@ -272,9 +274,7 @@ func TestVersionToggle(t *testing.T) {
 		t.Fatalf("%d rows", count())
 	}
 
-	m.versionList("W", nil, "")
-	m.list.loading = true
-	m.showVersions(versionsMsg{id: m.lookup, world: "W", current: "x", releases: rel, snapshots: snap[:2]})
+	m.listNewer("W", "x", rel, snap[:2])
 	if count() != 10 {
 		t.Fatalf("%d rows", count())
 	}
@@ -508,5 +508,51 @@ func TestPortChangedElsewhere(t *testing.T) {
 	m.event(sup.Event{Reload: true})
 	if out := ansi.Strip(m.View().Content); !strings.Contains(out, "localhost:25580") {
 		t.Fatal(out)
+	}
+}
+
+// A world that can't be read still has backups to go back to.
+func TestDamagedWorld(t *testing.T) {
+	m := phone(t)
+	m.store.CreateWorld("Broken", "26.4.1")
+	os.WriteFile(filepath.Join(m.store.WorldDir("Broken"), "mcsm.json"), []byte("{"), 0o644)
+	m.states = map[string]sup.State{}
+	m.loadWorlds("Broken")
+	if out := ansi.Strip(m.View().Content); m.current() != "Broken" || !strings.Contains(out, "damaged") {
+		t.Fatal(out)
+	}
+	if m.homeKey("e"); !strings.Contains(m.notice, "restore one of its backups") {
+		t.Error(m.notice)
+	}
+	if m.homeKey("b"); m.list.title != "Backups of Broken" {
+		t.Error(m.list.title)
+	}
+}
+
+func TestNotSavingIsShown(t *testing.T) {
+	m := phone(t)
+	st := m.states["shaolin"]
+	st.Reattached, st.NotSaving = true, true
+	m.states["shaolin"] = st
+	if out := ansi.Strip(m.View().Content); !strings.Contains(out, "isn't saving") {
+		t.Fatal(out)
+	}
+}
+
+func TestAccountChecksWarning(t *testing.T) {
+	m := phone(t)
+	m.store.CreateWorld("Shaolin", "26.4.1")
+	m.apply(m.worldForm("Shaolin", (*model).goHome), "online-mode", "false")
+	if m.screen != confirm || !strings.Contains(m.question.hint, "you included") {
+		t.Fatal(m.question.hint)
+	}
+}
+
+func TestNewOwnerIsExplained(t *testing.T) {
+	m := phone(t)
+	m.cfg.Owner = store.Player{UUID: "1", Name: "Typo"}
+	m.update(ownerMsg{store.Player{UUID: "2", Name: "Me"}})
+	if !strings.Contains(m.notice, "instead of Typo") {
+		t.Fatal(m.notice)
 	}
 }

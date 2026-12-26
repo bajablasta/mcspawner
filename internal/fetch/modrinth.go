@@ -123,19 +123,15 @@ func fits(kind, game string) [][]string {
 
 func search(ctx context.Context, kind, query, game string, offset int) (Found, error) {
 	var f Found
-	type reply struct {
-		hits []hit
-		err  error
-	}
 	// The best matches of any kind, to explain why one isn't in the list.
-	any := make(chan reply, 1)
+	any := make(chan []hit, 1)
 	if query != "" && offset == 0 {
 		go func() {
-			hits, _, err := searchModrinth(ctx, query, [][]string{{"project_type:" + kind}}, 10, 0)
-			any <- reply{hits, err}
+			hits, _, _ := searchModrinth(ctx, query, [][]string{{"project_type:" + kind}}, 10, 0)
+			any <- hits
 		}()
 	} else {
-		any <- reply{}
+		any <- nil
 	}
 	hits, total, err := searchModrinth(ctx, query, fits(kind, game), modPage, offset)
 	if err != nil {
@@ -152,11 +148,7 @@ func search(ctx context.Context, kind, query, game string, offset int) (Found, e
 			f.Mods = append(f.Mods, h.info())
 		}
 	}
-	best := <-any
-	if best.err != nil {
-		return f, best.err
-	}
-	for _, h := range best.hits {
+	for _, h := range <-any { // only a courtesy, so it may fail
 		why := ""
 		switch {
 		case !slices.Contains(h.Categories, "fabric"):

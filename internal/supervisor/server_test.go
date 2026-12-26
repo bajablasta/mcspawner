@@ -153,3 +153,119 @@ func TestSetTellsEveryone(t *testing.T) {
 		t.Fatalf("%+v", ev)
 	}
 }
+
+func TestSavedMessage(t *testing.T) {
+	for _, line := range []string{"[12:00:00] [Server thread/INFO]: Saved the game", "[12:00:00] [Server thread/INFO]: Saved the world"} { // 1.12.2 and older
+		if !savedRe.MatchString(line) {
+			t.Error(line)
+		}
+	}
+	if savedRe.MatchString("[12:00:00] [Server thread/INFO]: <Bob> Saved the world") {
+		t.Error("believes a player")
+	}
+}
+
+// If this supervisor dies while a server holds off saving, the next one has
+// to know.
+func TestHoldingOffIsRecorded(t *testing.T) {
+	sv, s := running(t, "A")
+	p, err := openProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	s[0].proc = p
+	held := func() bool { list := sv.store.Running(); return len(list) == 1 && list[0].NotSaving }
+	s[0].stdin = saver{s[0], sv}
+	if err := sv.whileQuiet("Backing up", "A", func(store.World, func(int), func() error) error {
+		if !held() {
+			t.Error("not recorded")
+		}
+		return nil
+	}); err != nil || held() {
+		t.Fatal("still recorded", err)
+	}
+
+	list := sv.store.Running()
+	list[0].NotSaving = true
+	sv.store.SaveRunning(list)
+	next := newSupervisor(sv.store, nil)
+	next.reattach()
+	next.mu.Lock()
+	defer next.mu.Unlock()
+	if st := next.server("A").state; !st.NotSaving || !held() {
+		t.Fatalf("%+v", st)
+	}
+}
+
+// saver answers as soon as it's told to save.
+type saver struct {
+	s  *server
+	sv *supervisor
+}
+
+func (saver) Close() error { return nil }
+
+func (w saver) Write(b []byte) (int, error) { // called with the lock held
+	if strings.Contains(string(b), "save-all") {
+		close(w.s.saved)
+		w.s.saved = nil
+	}
+	return len(b), nil
+}
+
+func TestDisallowDeops(t *testing.T) {
+	sv, s := running(t, "A")
+	me, bob := store.Player{UUID: "1", Name: "Me"}, store.Player{UUID: "2", Name: "Bob"}
+	sv.store.SaveConfig(store.Config{Owner: me})
+	sv.store.Allow("A", me, bob)
+	os.WriteFile(sv.store.WorldDir("A")+"/ops.json", []byte(`[{"uuid":"2","name":"Bob","level":4}]`), 0o644)
+	in := &obeying{sv: sv, bob: bob}
+	s[0].stdin = in
+	if _, err := sv.allow("A", "bob", false); err != nil || in.said != "deop Bob\nwhitelist remove Bob\n" {
+		t.Fatalf("%q %v", in.said, err)
+	}
+}
+
+type obeying struct {
+	sv   *supervisor
+	bob  store.Player
+	said string
+}
+
+func (*obeying) Close() error { return nil }
+
+func (o *obeying) Write(b []byte) (int, error) {
+	o.said += string(b)
+	return len(b), o.sv.store.Disallow("A", o.bob)
+}
+
+func TestRestoreDamaged(t *testing.T) {
+	sv, s := running(t, "A")
+	s[0].state.Phase = Stopped
+	b, err := sv.backup("A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(sv.store.WorldDir("A")+"/mcsm.json", nil, 0o644)
+	if _, _, err := sv.claim("A", "Updating", "updating"); err == nil {
+		t.Error("updates a damaged world")
+	}
+	if err := sv.restore("a", b.File); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sv.store.World("A"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSavingProblem(t *testing.T) {
+	for version, want := range map[string]string{"26.4.1": "Restart it now", "1.9.4": "Restart it now", "1.8.9": "/save-on", "1.7.10": "/save-on", "14w30a": "/save-on"} {
+		if got := (State{Version: version, NotSaving: true}).SavingProblem(); !strings.Contains(got, want) {
+			t.Errorf("%s: %s", version, got)
+		}
+	}
+	if (State{Version: "1.8.9"}).SavingProblem() != "" {
+		t.Error("complains about nothing")
+	}
+}

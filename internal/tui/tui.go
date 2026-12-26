@@ -92,10 +92,6 @@ type (
 	tickMsg    struct{}
 	errMsg     struct{ err error }
 	ownerMsg   struct{ player store.Player }
-	latestMsg  struct {
-		version string
-		open    func(*model)
-	}
 	catalogMsg struct{ catalog fetch.Catalog }
 	recheckMsg struct{}
 )
@@ -105,7 +101,7 @@ func Run(s store.Store) error {
 	if err != nil {
 		return err
 	}
-	m := &model{store: s, cfg: cfg, input: textinput.New(), view: viewport.New(), width: 60, height: 24}
+	m := &model{store: s, cfg: cfg, newer: newerMsg{}, input: textinput.New(), view: viewport.New(), width: 60, height: 24}
 	ips := tailscaleIPs()
 	if len(ips) > 0 {
 		m.away.ip = ips[0]
@@ -238,7 +234,7 @@ func (m *model) loadWorlds(selectName string) {
 	for _, key := range slices.Sorted(maps.Keys(m.states)) {
 		st := m.states[key]
 		if known := slices.ContainsFunc(worlds, func(w store.World) bool { return w.Name == st.World }); !known && !m.stopped(st.World) {
-			// Its folder is damaged, but it still has to be possible to stop it.
+			// Its folder is gone, but it still has to be possible to stop it.
 			worlds = append(worlds, store.World{Name: st.World, Version: st.Version, Port: st.Port})
 		}
 	}
@@ -308,13 +304,14 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.say(msg.err.Error(), true)
 	case ownerMsg:
 		m.busy = false
+		note := "Your worlds will only let you in."
+		if was := m.cfg.Owner; was.UUID != "" && was.UUID != msg.player.UUID {
+			note = "Each world lets you in, instead of " + was.Name + ", from its next start."
+		}
 		m.cfg.Owner = msg.player
-		m.say("Hi "+msg.player.Name+". Your worlds will only let you in.", false)
+		m.say("Hi "+msg.player.Name+". "+note, false)
 		return m, m.saveConfig()
-	case latestMsg:
-		m.busy = false
-		m.say("", false)
-		msg.open(m)
+
 	case awayMsg:
 		m.away = msg.away
 	case catalogMsg:
@@ -327,14 +324,11 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case newerMsg:
 		maps.Copy(m.newer, msg)
 	case recheckPacksMsg:
-		m.newer = nil
+		m.newer = newerMsg{}
 		return m, recheckPacks()
 	case lookupMsg:
 		m.looked(msg)
-	case releasesMsg:
-		m.showReleases(msg)
-	case versionsMsg:
-		m.showVersions(msg)
+
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
 	default:

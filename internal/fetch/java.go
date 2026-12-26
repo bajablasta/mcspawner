@@ -56,7 +56,10 @@ func ensureJava(ctx context.Context, s store.Store, major int, report Progress) 
 	if err := unpack(archive, tmp); err != nil {
 		return "", err
 	}
-	if err := os.Rename(tmp, dir); err != nil {
+	if err := os.RemoveAll(dir); err != nil { // an incomplete one would be in the way
+		return "", err
+	}
+	if err := store.Rename(tmp, dir); err != nil {
 		return "", err
 	}
 	if exe := findJava(dir); exe != "" {

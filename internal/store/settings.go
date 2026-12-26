@@ -142,6 +142,10 @@ var ranges = map[string][2]int{
 	"max-players": {1, 1000}, "view-distance": {3, 32}, "simulation-distance": {3, 32}, "server-port": {1, 65535}, "rcon.port": {1, 65535}, "query.port": {1, 65535},
 }
 
+// texts can hold anything, even if what's in them now is a number or "true".
+var texts = []string{"motd", "level-seed", "server-ip", "rcon.password", "resource-pack", "resource-pack-id", "resource-pack-prompt", "resource-pack-sha1",
+	"generator-settings", "initial-enabled-packs", "initial-disabled-packs", "bug-report-link", "text-filtering-config", "management-server-secret"}
+
 // Choices lists the values a setting can have, or nil if it's free text.
 // Minecraft adds settings over time, so one that is true or false now counts.
 func Choices(key, current string) []string {
@@ -152,7 +156,7 @@ func Choices(key, current string) []string {
 	case "white-list", "online-mode", "enforce-whitelist":
 		return []string{"true", "false"}
 	}
-	if current == "true" || current == "false" {
+	if !slices.Contains(texts, key) && (current == "true" || current == "false") {
 		return []string{"true", "false"}
 	}
 	return nil
@@ -182,7 +186,7 @@ func check(key, value, current string) error {
 	if r, ok := ranges[key]; ok && (err != nil || n < r[0] || n > r[1]) {
 		return fmt.Errorf("%s must be between %d and %d", key, r[0], r[1])
 	}
-	if _, was := strconv.Atoi(current); was == nil && err != nil {
+	if _, was := strconv.Atoi(current); was == nil && err != nil && !slices.Contains(texts, key) {
 		return fmt.Errorf("%s must be a whole number", key)
 	}
 	return nil

@@ -135,7 +135,9 @@ func (m *model) homeView() string {
 		}
 		b.WriteString(dim.Render("Join here: ") + accent.Render("localhost"+suffix) + "\n\n")
 		b.WriteString(m.awayLines(suffix))
-		if st.Reattached {
+		if p := st.SavingProblem(); p != "" {
+			b.WriteString("\n" + warn.Render(m.wrap(p)) + "\n")
+		} else if st.Reattached {
 			b.WriteString("\n" + dim.Render(m.wrap("Reconnected to a server that was already running. Restart it to use the console.")) + "\n")
 		}
 		b.WriteString("\n")
@@ -215,6 +217,8 @@ func (m *model) worldRows() string {
 			when[i] = string(st.Phase)
 		case st.Task != "":
 			when[i] = "busy"
+		case w.Damaged:
+			when[i] = "damaged"
 		case st.Error != "":
 			when[i] = "problem"
 		case w.LastPlayed.IsZero():
