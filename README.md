@@ -1,5 +1,7 @@
 # mcspawner
 
+<img src="docs/images/logo.svg" width="96" alt="mcspawner's logo, a spotted egg">
+
 A small terminal app for running Minecraft Java worlds as servers on your own
 computer, so you and your friends can join from anywhere.
 
@@ -38,7 +40,8 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 - **After a restart:** run `mcspawner autostart on` once, and the worlds that were running
   start again when you sign in. Stopped ones stay stopped. `autostart off` turns this off.
 - **Versions:** Minecraft 1.7.10 and newer, snapshots included.
-- **Icons:** a world gets a random block with a mob's face on it as its picture in the multiplayer menu.
+- **Icons:** a world gets a random block with a mob's face on it as its picture,
+  taken from the Minecraft installed on the computer. Without one, it gets an egg in random colours in the multiplayer menu.
   `mcspawner icon <world>` picks another, and Icon block and Icon mob in a world's settings let you choose. The selected world's picture is also shown in mcspawner itself. To use your own, save a 64×64 picture as
   `server-icon.png` in the world's folder.
 - **Whitelist:** new worlds only let you in until you add others.

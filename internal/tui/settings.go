@@ -116,6 +116,8 @@ func (m *model) iconName(name, part string) string {
 	switch {
 	case part != "":
 		return plain(part)
+	case m.store.HasEggIcon(name):
+		return "egg"
 	case m.store.HasIcon(name):
 		return "custom picture"
 	}

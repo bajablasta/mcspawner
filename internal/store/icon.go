@@ -195,12 +195,7 @@ func (s Store) SetBlockIcon(name, jar, block, mob string) (string, error) {
 		if data = mark(data, blocks[i], face); random && bytes.Equal(data, old) {
 			continue
 		}
-		tmp := s.iconFile(name) + ".part"
-		if err := os.WriteFile(tmp, data, 0o644); err != nil {
-			return "", err
-		}
-		defer os.Remove(tmp)
-		if err := Rename(tmp, s.iconFile(name)); err != nil {
+		if err := s.writeIcon(name, data); err != nil {
 			return "", err
 		}
 		made := blocks[i]
@@ -210,6 +205,16 @@ func (s Store) SetBlockIcon(name, jar, block, mob string) (string, error) {
 		return strings.ReplaceAll(made, "_", " "), nil
 	}
 	return "", ErrNoTextures
+}
+
+// writeIcon replaces a world's icon in one go.
+func (s Store) writeIcon(name string, data []byte) error {
+	tmp := s.iconFile(name) + ".part"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	return Rename(tmp, s.iconFile(name))
 }
 
 // enlarge scales a texture up to an icon, keeping its pixels sharp. Animated
