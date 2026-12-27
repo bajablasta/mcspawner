@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -53,6 +54,35 @@ func TestCustomIcon(t *testing.T) {
 	for _, bad := range []string{text, text + ".missing"} {
 		if s.SetCustomIcon("A", bad) == nil {
 			t.Error("accepted", bad)
+		}
+	}
+}
+
+func TestOrientation(t *testing.T) {
+	var picture bytes.Buffer
+	if err := jpeg.Encode(&picture, image.NewNRGBA(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	plain := picture.Bytes()
+	// An Exif segment with one tag, the orientation, set to 6.
+	exif := []byte("\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00")
+	turned := append(append(append([]byte{}, plain[:2]...), exif...), plain[2:]...)
+	if orientation(plain) != 1 || orientation(turned) != 6 {
+		t.Fatal("read", orientation(plain), orientation(turned))
+	}
+	for end := range turned {
+		orientation(turned[:end]) // a cut-off file mustn't crash it
+	}
+
+	// Stored on its side, the left edge belongs at the top.
+	img := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+	red := color.NRGBA{255, 0, 0, 255}
+	for y := range 4 {
+		img.SetNRGBA(0, y, red)
+	}
+	for x := range 4 {
+		if turn(img, 6).NRGBAAt(x, 0) != red {
+			t.Fatal("not turned clockwise")
 		}
 	}
 }

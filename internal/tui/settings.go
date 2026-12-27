@@ -120,8 +120,10 @@ func (m *model) iconDetail(name string) string {
 		return plain(block)
 	case m.store.HasEggIcon(name):
 		return "egg"
-	case m.store.HasIcon(name):
+	case m.store.IconImage(name) != nil:
 		return "custom icon"
+	case m.store.HasIcon(name):
+		return "not a 64×64 PNG" // so Minecraft won't show it
 	}
 	return "none yet"
 }
@@ -178,9 +180,17 @@ func picturePath(typed string) string {
 	p := strings.TrimSpace(typed)
 	if len(p) > 1 && (p[0] == '"' || p[0] == '\'') && p[len(p)-1] == p[0] {
 		p = p[1 : len(p)-1]
-	} else if filepath.Separator == '/' {
-		p = strings.ReplaceAll(p, `\ `, " ") // as a dropped file is written
 	}
+	full := fullPath(p)
+	// Dropping a file into a Mac or Linux terminal writes it as a shell would
+	// need it. A name that exists as typed is taken as it is.
+	if _, err := os.Stat(full); err != nil && filepath.Separator == '/' {
+		full = fullPath(unshell(strings.TrimSpace(typed)))
+	}
+	return full
+}
+
+func fullPath(p string) string {
 	if p == "" {
 		return ""
 	}
@@ -193,6 +203,28 @@ func picturePath(typed string) string {
 		p = abs
 	}
 	return p
+}
+
+// unshell undoes a shell's quotes and backslashes.
+func unshell(word string) string {
+	var out strings.Builder
+	quote, escaped := rune(0), false
+	for _, r := range word {
+		switch {
+		case escaped:
+			out.WriteRune(r)
+			escaped = false
+		case r == '\\' && quote != '\'':
+			escaped = true
+		case r == quote:
+			quote = 0
+		case quote == 0 && (r == '\'' || r == '"'):
+			quote = r
+		default:
+			out.WriteRune(r)
+		}
+	}
+	return out.String()
 }
 
 func (m *model) iconMobBlock(name, version string) {

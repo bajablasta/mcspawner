@@ -185,7 +185,7 @@ func (s Store) SetBlockIcon(name, jar, block, mob string) (string, error) {
 			continue
 		}
 		face := addFace(icon, z, keep)
-		if mob != "" && face != mob {
+		if keep != "" && face != keep {
 			return "", ErrNoTextures // another game file may have it
 		}
 		data, err := encode(icon)

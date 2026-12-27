@@ -65,3 +65,16 @@ func TestPicturePath(t *testing.T) {
 		t.Error("empty or relative paths")
 	}
 }
+
+func TestUnshell(t *testing.T) {
+	for typed, want := range map[string]string{
+		`/a/photo\ \(1\).png`:   "/a/photo (1).png",
+		`'/a/Sam'\''s cat.png'`: "/a/Sam's cat.png",
+		`/a/fish\&chips.png`:    "/a/fish&chips.png",
+		`"/a/two words.png"`:    "/a/two words.png",
+	} {
+		if got := unshell(typed); got != want {
+			t.Errorf("%s: %s", typed, got)
+		}
+	}
+}

@@ -101,12 +101,20 @@ func TestBlockIcon(t *testing.T) {
 	if _, err := s.SetBlockIcon("A", mobs, "", "pig"); !errors.Is(err, ErrNoTextures) {
 		t.Fatal(err)
 	}
+	// Without the mob that would be kept, a game file is passed over.
+	if _, err := s.SetBlockIcon("A", gameFile(t, "sponge", "entity/zombie/zombie"), "sponge", ""); !errors.Is(err, ErrNoTextures) || s.IconMob("A") != "creeper" {
+		t.Fatal("changed the mob", s.IconMob("A"), err)
+	}
 	// A chosen block is used even if it's the one already there.
-	jar := gameFile(t, "tnt_side", "sponge")
+	jar := gameFile(t, "tnt_side", "sponge", "entity/creeper/creeper")
 	for range 2 {
-		if got, err := s.SetBlockIcon("A", jar, "sponge", ""); err != nil || got != "sponge" {
+		if got, err := s.SetBlockIcon("A", jar, "sponge", ""); err != nil || got != "creeper on sponge" {
 			t.Fatal(got, err)
 		}
+	}
+	// Older games name a mob's texture for the mob alone.
+	if _, err := s.SetBlockIcon("A", gameFile(t, "sponge", "entity/cow/cow"), "", "cow"); err != nil || s.IconMob("A") != "cow" {
+		t.Fatal(s.IconMob("A"), err)
 	}
 	if _, err := png.DecodeConfig(bytes.NewReader(must(os.ReadFile(s.iconFile("A"))))); err != nil || s.IconBlock("A") != "sponge" {
 		t.Fatal(s.IconBlock("A"), err)

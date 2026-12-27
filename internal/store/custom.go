@@ -1,18 +1,23 @@
 package store
 
 import (
+	"bytes"
 	"errors"
 	"image"
 	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
+	"io"
 	"os"
 	"path/filepath"
 )
 
-// maxPicture is the widest or tallest picture that's read, so that a huge one
-// can't use up the memory.
-const maxPicture = 10000
+// The largest pictures that are read, so that a huge one can't use up the
+// memory that the servers need. 50 million pixels is more than phones take.
+const (
+	maxSide   = 10000
+	maxPixels = 50_000_000
+)
 
 // SetCustomIcon gives a world a picture of the user's as its icon. The middle
 // square of it is scaled to the size Minecraft wants.
@@ -29,17 +34,22 @@ func (s Store) SetCustomIcon(name, path string) error {
 	if err != nil {
 		return unreadable
 	}
-	if size.Width > maxPicture || size.Height > maxPicture {
+	if size.Width > maxSide || size.Height > maxSide || size.Width*size.Height > maxPixels {
 		return errors.New(filepath.Base(path) + " is too big to use, so make it smaller first")
 	}
 	if _, err := f.Seek(0, 0); err != nil {
 		return err
 	}
-	picture, _, err := image.Decode(f)
+	file, err := io.ReadAll(f)
+	if err != nil {
+		return err
+	}
+	picture, _, err := image.Decode(bytes.NewReader(file))
 	if err != nil {
 		return unreadable
 	}
-	data, err := encode(fit(picture))
+	// Turning the middle square gives the middle square of the turned picture.
+	data, err := encode(turn(fit(picture), orientation(file)))
 	if err != nil {
 		return err
 	}
@@ -49,7 +59,7 @@ func (s Store) SetCustomIcon(name, path string) error {
 // fit scales the middle square of a picture to an icon. Each pixel is the
 // average of the part it stands for, so a photo stays smooth and a small
 // drawing stays sharp.
-func fit(picture image.Image) image.Image {
+func fit(picture image.Image) *image.NRGBA {
 	b := picture.Bounds()
 	side := min(b.Dx(), b.Dy())
 	left, top := b.Min.X+(b.Dx()-side)/2, b.Min.Y+(b.Dy()-side)/2

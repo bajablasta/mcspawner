@@ -38,10 +38,13 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 - **After a restart:** run `mcspawner autostart on` once, and the worlds that were running
   start again when you sign in. Stopped ones stay stopped. `autostart off` turns this off.
 - **Versions:** Minecraft 1.7.10 and newer, snapshots included.
-- **Icons:** a world gets a random block with a mob's face on it as its picture,
-  taken from the Minecraft installed on the computer. Without one, it gets an egg in random colours in the multiplayer menu.
-  `mcspawner icon <world>` picks another, and Icon in a world's settings gives you a random egg, a mob and block of your choosing, or a picture of your own. The selected world's picture is also shown in mcspawner itself, and `mcspawner egg` draws a random egg just for fun. For your own, give it a PNG, JPEG or GIF, or save a 64×64 picture as
-  `server-icon.png` in the world's folder.
+- **Icons:** a world gets a random block with a mob's face on it as its picture in
+  the multiplayer menu, taken from the Minecraft installed on the computer. Without
+  one, it gets an egg in random colours. Icon in a world's settings gives you a
+  random egg, a mob and block of your choosing, or a custom icon from any PNG, JPEG
+  or GIF. `mcspawner icon <world>` picks another at random. The selected world's
+  picture is also shown in mcspawner itself, and `mcspawner egg` draws a random
+  egg just for fun.
 - **Whitelist:** new worlds only let you in until you add others.
 - **Importing** copies a singleplayer world and never changes the original.
 - **Updating** backs up the world first. Once Minecraft has opened a world in a newer

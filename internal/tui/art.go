@@ -65,7 +65,7 @@ func (m *model) loadArt() {
 
 // withArt puts the selected world's picture under its status, with their right
 // edges in line. Where that would cover text, the text moves down instead, and a
-// window too small for that goes without.
+// window too short for the picture goes without.
 func (m *model) withArt(body, keys string) string {
 	var art []string
 	if len(m.worlds) > 0 {
@@ -86,9 +86,6 @@ func (m *model) withArt(body, keys string) string {
 		return lipgloss.Width(l) > left-2
 	})
 	if covers {
-		if m.height < len(lines)+len(art)+lipgloss.Height(keys) {
-			return body + keys
-		}
 		lines = slices.Insert(lines, top, make([]string, len(art)+1)...)
 	}
 	for len(lines) < top+len(art)+2 {
@@ -98,5 +95,9 @@ func (m *model) withArt(body, keys string) string {
 		l := lines[top+i]
 		lines[top+i] = l + strings.Repeat(" ", left-lipgloss.Width(l)) + row
 	}
-	return strings.Join(lines, "\n") + keys
+	out := strings.Join(lines, "\n") + keys
+	if lipgloss.Height(out) > m.height {
+		return body + keys
+	}
+	return out
 }

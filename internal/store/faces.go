@@ -7,6 +7,7 @@ import (
 	"image/draw"
 	"image/png"
 	"math/rand/v2"
+	"strings"
 )
 
 // facePixel is how many of an icon's pixels one of a face's takes up. At four,
@@ -60,6 +61,10 @@ func drawFace(icon draw.Image, z *zip.ReadCloser, face mobFace) bool {
 	textures := make([]image.Image, len(face.parts))
 	for i, p := range face.parts {
 		f, err := z.Open("assets/minecraft/textures/entity/" + p.texture + ".png")
+		if err != nil {
+			// Before mobs had variants, the file was named for the mob alone.
+			f, err = z.Open("assets/minecraft/textures/entity/" + strings.TrimSuffix(p.texture, "_temperate") + ".png")
+		}
 		if err != nil {
 			return false
 		}

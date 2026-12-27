@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"mcspawner/internal/fetch"
@@ -37,6 +38,9 @@ type server struct {
 	// resuming is set while it starts again by itself after a restart of the
 	// computer. Failing then doesn't take it off the list, so it's tried again.
 	resuming bool
+	// drawing is set while the task is picking an icon.
+	drawing bool
+	icon    sync.Mutex // held while writing the icon, without the supervisor's lock
 }
 
 func (s *server) live() bool { return s.state.Phase != Stopped }
@@ -51,7 +55,7 @@ func (s *server) start() error {
 	if s.live() {
 		return fmt.Errorf("%s is already %s", s.state.World, s.state.Phase)
 	}
-	if s.state.Task != "" {
+	if s.state.Task != "" && !s.drawing {
 		return errors.New("busy: " + s.state.Task)
 	}
 	if sv.closing {
@@ -78,7 +82,7 @@ func (s *server) start() error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.expected, s.restart = cancel, false, false
-	s.state = State{Phase: Preparing, World: w.Name, Version: w.Version, Port: port, Detail: "Checking files"}
+	s.state = State{Phase: Preparing, World: w.Name, Version: w.Version, Port: port, Detail: "Checking files", Task: s.state.Task}
 	s.lines, s.extra = nil, extra
 	s.setUp(true)
 	sv.broadcast(Event{World: w.Name, Reset: true})
@@ -235,6 +239,8 @@ func (s *server) run(ctx context.Context, w store.World, port string) {
 		s.finish(err)
 	}
 	// The icon is only for show, so failing to make one doesn't stop the start.
+	// The lock keeps this from replacing one that's being chosen right now.
+	s.icon.Lock()
 	if !sv.store.HasIcon(w.Name) {
 		if _, err := sv.drawIcon(w, "", ""); err != nil {
 			log.Printf("no icon for %s: %v", w.Name, err)
@@ -244,6 +250,7 @@ func (s *server) run(ctx context.Context, w store.World, port string) {
 			sv.mu.Unlock()
 		}
 	}
+	s.icon.Unlock()
 	loaded, err := fetch.LockVersion(ctx, w.Version, func() { s.detail("Waiting for another world on " + w.Version + " to load") })
 	if err != nil {
 		fail(err)
