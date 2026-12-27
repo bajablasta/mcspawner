@@ -40,8 +40,7 @@ func (s Store) HasEggIcon(name string) bool {
 // and background are from it.
 func drawEgg(hue, spotTurn, backTurn float64) image.Image {
 	shell, shade := hsl(hue, .65, .78), hsl(hue, .5, .66)
-	spotHue := hue + 90 + 180*spotTurn
-	spots, spotShade := hsl(spotHue, .6, .45), hsl(spotHue, .55, .35)
+	spots := hsl(hue+90+180*spotTurn, .6, .45)
 	back := hsl(hue+180+60*backTurn, .35, .22)
 	const size = 16
 	egg := image.NewNRGBA(image.Rect(0, 0, size, size))
@@ -49,7 +48,7 @@ func drawEgg(hue, spotTurn, backTurn float64) image.Image {
 		for x := range size {
 			c := back
 			if inEgg(x, y) {
-				if c = shell; x > shadowFrom {
+				if c = shell; x > 9 {
 					c = shade
 				}
 			}
@@ -58,11 +57,7 @@ func drawEgg(hue, spotTurn, backTurn float64) image.Image {
 	}
 	for _, p := range eggSpots() {
 		for _, d := range spotPixels {
-			x, c := p.X+d.X, spots
-			if x > shadowFrom {
-				c = spotShade
-			}
-			egg.SetNRGBA(x, p.Y+d.Y, c)
+			egg.SetNRGBA(p.X+d.X, p.Y+d.Y, spots)
 		}
 	}
 	icon, _ := enlarge(egg) // it can't fail for a square
@@ -78,9 +73,6 @@ func inEgg(x, y int) bool {
 	}
 	return inShape(x) || inShape(x+1)
 }
-
-// shadowFrom is the last column of the egg that is in the light.
-const shadowFrom = 9
 
 // spotPixels are the pixels of a spot, from its top left one.
 var spotPixels = []image.Point{{0, 0}, {1, 0}, {0, 1}, {1, 1}}
