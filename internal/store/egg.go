@@ -9,23 +9,24 @@ import (
 	"os"
 )
 
-// eggMark is what stands for the block in an egg icon's label.
-const eggMark = "egg"
+// EggIcon stands for the block in an egg icon's label, and asks for an egg
+// where a block is named.
+const EggIcon = "egg"
 
 // SetEggIcon gives a world a spotted egg in random colours as its icon. It's
-// for computers without Minecraft, since it's our own drawing.
+// our own drawing, so it works without Minecraft.
 func (s Store) SetEggIcon(name string) error {
 	data, err := encode(drawEgg(rand.Float64()*360, rand.Float64(), rand.Float64()))
 	if err != nil {
 		return err
 	}
-	return s.writeIcon(name, mark(data, eggMark, ""))
+	return s.writeIcon(name, mark(data, EggIcon, ""))
 }
 
 // HasEggIcon reports whether a world's icon is an egg that SetEggIcon drew.
 func (s Store) HasEggIcon(name string) bool {
 	data, _ := os.ReadFile(s.iconFile(name))
-	return bytes.Contains(data, []byte("tEXt"+iconMark+eggMark+"\x00"))
+	return bytes.Contains(data, []byte("tEXt"+iconMark+EggIcon+"\x00"))
 }
 
 // drawEgg draws a 16 pixel egg. The shell has the given hue, and the other two

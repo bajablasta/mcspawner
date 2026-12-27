@@ -9,15 +9,17 @@ import (
 
 // drawIcon gives a world a block with a mob's face as its icon, see
 // SetBlockIcon. The pictures come from the Minecraft installed here. Without
-// one, a world gets an egg instead.
+// one, a world gets an egg instead, which can also be asked for by name.
 func (sv *supervisor) drawIcon(w store.World, block, mob string) (string, error) {
-	for _, jar := range store.InstalledGames(w.Version) {
-		if made, err := sv.store.SetBlockIcon(w.Name, jar, block, mob); err == nil {
-			return made, nil
+	if block != store.EggIcon {
+		for _, jar := range store.InstalledGames(w.Version) {
+			if made, err := sv.store.SetBlockIcon(w.Name, jar, block, mob); err == nil {
+				return made, nil
+			}
 		}
-	}
-	if block != "" || mob != "" {
-		return "", errors.New("choosing a block or mob needs Minecraft installed on this computer")
+		if block != "" || mob != "" {
+			return "", errors.New("choosing a block or mob needs Minecraft installed on this computer")
+		}
 	}
 	return "egg", sv.store.SetEggIcon(w.Name)
 }

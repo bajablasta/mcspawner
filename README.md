@@ -42,7 +42,7 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 - **Versions:** Minecraft 1.7.10 and newer, snapshots included.
 - **Icons:** a world gets a random block with a mob's face on it as its picture,
   taken from the Minecraft installed on the computer. Without one, it gets an egg in random colours in the multiplayer menu.
-  `mcspawner icon <world>` picks another, and Icon block and Icon mob in a world's settings let you choose. The selected world's picture is also shown in mcspawner itself. To use your own, save a 64×64 picture as
+  `mcspawner icon <world>` picks another, and Icon block and Icon mob in a world's settings let you choose a block, a mob or a random egg. The selected world's picture is also shown in mcspawner itself. To use your own, save a 64×64 picture as
   `server-icon.png` in the world's folder.
 - **Whitelist:** new worlds only let you in until you add others.
 - **Importing** copies a singleplayer world and never changes the original.
