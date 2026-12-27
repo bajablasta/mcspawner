@@ -101,13 +101,24 @@ func (m *model) settings(name string) {
 	}
 	port := f.text("Port", "Players have this in the address they saved, so only change it if you have to.", "server-port", fmt.Sprint(store.FirstPort))
 	items = append(items, port,
-		item{label: "Icon", detail: "in the multiplayer menu", run: func(m *model) tea.Cmd { m.icons(name); return nil }},
+		item{label: "Icon", detail: m.iconName(name), run: func(m *model) tea.Cmd { m.icons(name); return nil }},
 		item{label: "Minecraft version", detail: w.Version, run: func(m *model) tea.Cmd { return m.versions(name, w.Version) }},
 		item{label: "All settings", run: func(m *model) tea.Cmd { m.allRow = 0; m.allSettings(name); return nil }},
 		item{label: "Delete world", run: func(m *model) tea.Cmd { m.deleteWorld(name); return nil }})
 	m.pick("Settings for "+name, items)
 	m.list.reload = f.open
 	m.list.row, m.list.selected = &m.settingsRow, m.settingsRow
+}
+
+// iconName says what a world's picture is at the moment.
+func (m *model) iconName(name string) string {
+	switch b := m.store.IconBlock(name); {
+	case b != "":
+		return plain(b)
+	case m.store.HasIcon(name):
+		return "custom picture"
+	}
+	return "none yet"
 }
 
 // icons lists the blocks that can be a world's picture.
@@ -120,10 +131,16 @@ func (m *model) icons(name string) {
 		}}
 	}
 	items := []item{choose("Random block", "")}
+	current, at := m.store.IconBlock(name), 0
 	for _, b := range store.IconBlocks() {
-		items = append(items, choose(plain(b), b))
+		it := choose(plain(b), b)
+		if b == current {
+			at, it.detail = len(items), "current"
+		}
+		items = append(items, it)
 	}
 	m.pick("Icon for "+name, items)
+	m.list.selected = at
 	m.list.back = func(m *model) { m.settings(name) }
 	m.list.note = "This replaces the current picture. A running world shows it after a restart."
 }

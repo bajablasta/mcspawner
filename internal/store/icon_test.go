@@ -2,6 +2,7 @@ package store
 
 import (
 	"archive/zip"
+	"bytes"
 	"errors"
 	"image"
 	"image/color"
@@ -10,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 )
+
+func must(b []byte, _ error) []byte { return b }
 
 // gameFile makes a jar with a texture for each block, red on the left.
 func gameFile(t *testing.T, blocks ...string) string {
@@ -69,12 +72,21 @@ func TestBlockIcon(t *testing.T) {
 	if _, err := s.SetBlockIcon("A", gameFile(t, "unknown"), ""); !errors.Is(err, ErrNoTextures) {
 		t.Fatal(err)
 	}
+	if got := s.IconBlock("A"); got != "tnt_side" {
+		t.Fatal(got)
+	}
 	// A chosen block is used even if it's the one already there.
 	jar := gameFile(t, "tnt_side", "sponge")
 	for range 2 {
 		if got, err := s.SetBlockIcon("A", jar, "sponge"); err != nil || got != "sponge" {
 			t.Fatal(got, err)
 		}
+	}
+	if _, err := png.DecodeConfig(bytes.NewReader(must(os.ReadFile(s.iconFile("A"))))); err != nil || s.IconBlock("A") != "sponge" {
+		t.Fatal(s.IconBlock("A"), err)
+	}
+	if err := os.WriteFile(s.iconFile("A"), []byte("own picture"), 0o644); err != nil || s.IconBlock("A") != "" {
+		t.Fatal("still says it's a block", err)
 	}
 	if _, err := s.SetBlockIcon("A", jar, "../x"); err == nil {
 		t.Fatal("accepted an unknown block")

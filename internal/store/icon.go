@@ -3,8 +3,10 @@ package store
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -29,6 +31,37 @@ var iconBlocks = strings.Fields(`
 	netherrack note_block oak_log oak_planks obsidian prismarine_bricks pumpkin_side
 	purpur_block redstone_block redstone_ore sculk sea_lantern shroomlight sponge
 	spruce_planks stone_bricks target_side tnt_side`)
+
+// iconMark labels the block inside an icon's file, so that a picture somebody
+// saves over it is no longer taken for that block.
+const iconMark = "mcspawner-block\x00"
+
+// IconBlock says which block a world's icon shows, or "" for another picture.
+func (s Store) IconBlock(name string) string {
+	data, _ := os.ReadFile(s.iconFile(name))
+	_, after, found := bytes.Cut(data, []byte("tEXt"+iconMark))
+	if !found {
+		return ""
+	}
+	for _, b := range iconBlocks {
+		if bytes.HasPrefix(after, append([]byte(b), 0)) {
+			return b
+		}
+	}
+	return ""
+}
+
+// mark adds the block's name to a PNG, as a text chunk after its header. The
+// name ends with a zero so that it can't be read as the start of another.
+func mark(icon []byte, block string) []byte {
+	const header = 8 + 25 // the signature and the IHDR chunk
+	chunk := []byte("tEXt" + iconMark + block + "\x00")
+	out := slices.Clone(icon[:header])
+	out = binary.BigEndian.AppendUint32(out, uint32(len(chunk)-4))
+	out = append(out, chunk...)
+	out = binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(chunk))
+	return append(out, icon[header:]...)
+}
 
 // ErrNoTextures means a game file has none of the blocks, as before 1.13.
 var ErrNoTextures = errors.New("there are no block textures in that file")
@@ -93,7 +126,10 @@ func (s Store) SetBlockIcon(name, jar, block string) (string, error) {
 			continue
 		}
 		icon, err := enlarge(texture)
-		if err != nil || block == "" && bytes.Equal(icon, old) {
+		if err != nil {
+			continue
+		}
+		if icon = mark(icon, blocks[i]); block == "" && bytes.Equal(icon, old) {
 			continue
 		}
 		tmp := s.iconFile(name) + ".part"

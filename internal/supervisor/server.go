@@ -238,6 +238,10 @@ func (s *server) run(ctx context.Context, w store.World, port string) {
 	if !sv.store.HasIcon(w.Name) {
 		if _, err := sv.blockIcon(ctx, w, "", s.detail); err != nil {
 			log.Printf("no icon for %s: %v", w.Name, err)
+		} else {
+			sv.mu.Lock()
+			sv.broadcast(Event{Reload: true})
+			sv.mu.Unlock()
 		}
 	}
 	loaded, err := fetch.LockVersion(ctx, w.Version, func() { s.detail("Waiting for another world on " + w.Version + " to load") })
