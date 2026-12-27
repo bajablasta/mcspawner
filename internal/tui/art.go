@@ -71,6 +71,10 @@ func (m *model) withArt(body, keys string) string {
 	}
 	const top = 2 // below the name and the line of detail
 	lines := strings.Split(body, "\n")
+	// A little more room above the list of worlds.
+	if at := slices.Index(lines, dim.Render("Worlds")); at >= 0 {
+		lines = slices.Insert(lines, at, "")
+	}
 	last := len(lines) - 1 // the empty line that the keys go on
 	covers := slices.ContainsFunc(lines[top:min(last, top+len(art))], func(l string) bool {
 		return lipgloss.Width(l) > left-2
