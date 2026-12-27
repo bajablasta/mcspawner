@@ -132,17 +132,37 @@ func (s Store) IconImage(name string) image.Image {
 // IconBlocks lists the blocks that a world's icon can be.
 func IconBlocks() []string { return slices.Clone(iconBlocks) }
 
+// IconMobs lists the mobs whose face can be on a world's icon.
+func IconMobs() []string {
+	var names []string
+	for _, f := range mobFaces {
+		names = append(names, f.name)
+	}
+	return names
+}
+
 // SetBlockIcon gives a world an icon made from a game file, a block with a mob's
-// face on it, and says which. Without a block, both are random and different
-// from before. With one, it uses that block and keeps the face.
-func (s Store) SetBlockIcon(name, jar, block string) (string, error) {
-	blocks, mob := iconBlocks, ""
-	if block != "" {
-		mob = s.IconMob(name)
-		if !slices.Contains(iconBlocks, block) {
-			return "", fmt.Errorf("there's no block called %q to use as an icon", block)
+// face on it, and says which. With neither named, both are random and different
+// from before. Naming one of them uses it and keeps the other.
+func (s Store) SetBlockIcon(name, jar, block, mob string) (string, error) {
+	if block != "" && !slices.Contains(iconBlocks, block) {
+		return "", fmt.Errorf("there's no block called %q to use as an icon", block)
+	}
+	if mob != "" && !slices.Contains(IconMobs(), mob) {
+		return "", fmt.Errorf("there's no mob called %q to use on an icon", mob)
+	}
+	random := block == "" && mob == ""
+	blocks, keep := iconBlocks, mob
+	if !random {
+		if block == "" {
+			block = s.IconBlock(name) // "" for another picture, so any will do
 		}
-		blocks = []string{block}
+		if keep == "" {
+			keep = s.IconMob(name)
+		}
+		if block != "" {
+			blocks = []string{block}
+		}
 	}
 	z, err := zip.OpenReader(jar)
 	if err != nil {
@@ -164,12 +184,15 @@ func (s Store) SetBlockIcon(name, jar, block string) (string, error) {
 		if err != nil {
 			continue
 		}
-		face := addFace(icon, z, mob)
+		face := addFace(icon, z, keep)
+		if mob != "" && face != mob {
+			return "", ErrNoTextures // another game file may have it
+		}
 		data, err := encode(icon)
 		if err != nil {
 			return "", err
 		}
-		if data = mark(data, blocks[i], face); block == "" && bytes.Equal(data, old) {
+		if data = mark(data, blocks[i], face); random && bytes.Equal(data, old) {
 			continue
 		}
 		tmp := s.iconFile(name) + ".part"

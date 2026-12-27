@@ -9,12 +9,12 @@ import (
 	"mcspawner/internal/store"
 )
 
-// blockIcon gives a world a block as its icon, a random one unless it's named. It uses the game files
+// blockIcon gives a world a block with a mob's face as its icon, see
+// SetBlockIcon. It uses the game files
 // already on the computer, and otherwise downloads one.
-func (sv *supervisor) blockIcon(ctx context.Context, w store.World, block string, report fetch.Progress) (string, error) {
-	want := block
+func (sv *supervisor) blockIcon(ctx context.Context, w store.World, wantBlock, wantMob string, report fetch.Progress) (string, error) {
 	try := func(jar string) (string, bool, error) {
-		block, err := sv.store.SetBlockIcon(w.Name, jar, want)
+		block, err := sv.store.SetBlockIcon(w.Name, jar, wantBlock, wantMob)
 		return block, err == nil, err
 	}
 	for _, jar := range store.InstalledGames(w.Version) {
@@ -45,9 +45,8 @@ func (sv *supervisor) blockIcon(ctx context.Context, w store.World, block string
 	}
 }
 
-// newIcon replaces a world's icon, whatever it had before, with the named block
-// or else another random one.
-func (sv *supervisor) newIcon(name, want string) (string, error) {
+// newIcon replaces a world's icon, whatever it had before.
+func (sv *supervisor) newIcon(name, block, mob string) (string, error) {
 	sv.mu.Lock()
 	w, err := sv.store.World(name)
 	if err != nil {
@@ -62,14 +61,14 @@ func (sv *supervisor) newIcon(name, want string) (string, error) {
 		return "", err
 	}
 	defer s.end()
-	block, err := sv.blockIcon(context.Background(), w, want, s.setTask)
+	made, err := sv.blockIcon(context.Background(), w, block, mob, s.setTask)
 	if err != nil {
 		return "", err
 	}
 	sv.mu.Lock()
 	sv.broadcast(Event{Reload: true}) // the settings screen names the block
 	sv.mu.Unlock()
-	msg := fmt.Sprintf("%s's icon is now %s", w.Name, block)
+	msg := fmt.Sprintf("%s's icon is now %s", w.Name, made)
 	if live {
 		msg += ". Restart it to show it"
 	}

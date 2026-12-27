@@ -101,7 +101,8 @@ func (m *model) settings(name string) {
 	}
 	port := f.text("Port", "Players have this in the address they saved, so only change it if you have to.", "server-port", fmt.Sprint(store.FirstPort))
 	items = append(items, port,
-		item{label: "Icon", detail: m.iconName(name), run: func(m *model) tea.Cmd { m.icons(name); return nil }},
+		item{label: "Icon block", detail: m.iconName(name, m.store.IconBlock(name)), run: func(m *model) tea.Cmd { m.iconBlocks(name); return nil }},
+		item{label: "Icon mob", detail: m.iconName(name, m.store.IconMob(name)), run: func(m *model) tea.Cmd { m.iconMobs(name); return nil }},
 		item{label: "Minecraft version", detail: w.Version, run: func(m *model) tea.Cmd { return m.versions(name, w.Version) }},
 		item{label: "All settings", run: func(m *model) tea.Cmd { m.allRow = 0; m.allSettings(name); return nil }},
 		item{label: "Delete world", run: func(m *model) tea.Cmd { m.deleteWorld(name); return nil }})
@@ -110,41 +111,50 @@ func (m *model) settings(name string) {
 	m.list.row, m.list.selected = &m.settingsRow, m.settingsRow
 }
 
-// iconName says what a world's picture is at the moment.
-func (m *model) iconName(name string) string {
-	switch b, mob := m.store.IconBlock(name), m.store.IconMob(name); {
-	case b != "" && mob != "":
-		return plain(mob) + " on " + plain(b)
-	case b != "":
-		return plain(b)
+// iconName describes one half of a world's picture, given what it is.
+func (m *model) iconName(name, part string) string {
+	switch {
+	case part != "":
+		return plain(part)
 	case m.store.HasIcon(name):
 		return "custom picture"
 	}
 	return "none yet"
 }
 
-// icons lists the blocks that can be a world's picture.
-func (m *model) icons(name string) {
-	choose := func(label, block string) item {
+func (m *model) iconBlocks(name string) {
+	m.iconPick(name, "Icon block for "+name, "block", store.IconBlocks(), m.store.IconBlock(name),
+		func(v string) sup.Request { return sup.Request{Op: "icon", World: name, Value: v} })
+}
+
+func (m *model) iconMobs(name string) {
+	m.iconPick(name, "Icon mob for "+name, "mob", store.IconMobs(), m.store.IconMob(name),
+		func(v string) sup.Request { return sup.Request{Op: "icon", World: name, Key: v} })
+}
+
+// iconPick lists what one half of a world's picture can be. Choosing one keeps
+// the other half.
+func (m *model) iconPick(name, title, kind string, values []string, current string, request func(string) sup.Request) {
+	choose := func(label string, r sup.Request) item {
 		return item{label: label, run: func(m *model) tea.Cmd {
 			m.settings(name)
-			m.send(sup.Request{Op: "icon", World: name, Value: block})
+			m.send(r)
 			return nil
 		}}
 	}
-	items := []item{choose("Random block and face", "")}
-	current, at := m.store.IconBlock(name), 0
-	for _, b := range store.IconBlocks() {
-		it := choose(plain(b), b)
-		if b == current {
+	items := []item{choose("Random block and mob", sup.Request{Op: "icon", World: name})}
+	at := 0
+	for _, v := range values {
+		it := choose(plain(v), request(v))
+		if v == current {
 			at, it.detail = len(items), "current"
 		}
 		items = append(items, it)
 	}
-	m.pick("Icon for "+name, items)
+	m.pick(title, items)
 	m.list.selected = at
 	m.list.back = func(m *model) { m.settings(name) }
-	m.list.note = "Choosing a block keeps the face. This replaces the current picture. A running world shows it after a restart."
+	m.list.note = "Choosing a " + kind + " keeps the rest of the icon. A running world shows it after a restart."
 }
 
 // deleteWorld wants the name typed out, so that it can't happen by accident.

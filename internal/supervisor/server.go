@@ -236,7 +236,7 @@ func (s *server) run(ctx context.Context, w store.World, port string) {
 	}
 	// The icon is only for show, so failing to make one doesn't stop the start.
 	if !sv.store.HasIcon(w.Name) {
-		if _, err := sv.blockIcon(ctx, w, "", s.detail); err != nil {
+		if _, err := sv.blockIcon(ctx, w, "", "", s.detail); err != nil {
 			log.Printf("no icon for %s: %v", w.Name, err)
 		} else {
 			sv.mu.Lock()

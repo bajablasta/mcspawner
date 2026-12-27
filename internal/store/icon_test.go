@@ -55,7 +55,7 @@ func TestBlockIcon(t *testing.T) {
 	if s.HasIcon("A") {
 		t.Fatal("new world has an icon")
 	}
-	got, err := s.SetBlockIcon("A", gameFile(t, "tnt_side"), "")
+	got, err := s.SetBlockIcon("A", gameFile(t, "tnt_side"), "", "")
 	if err != nil || got != "tnt side" || !s.HasIcon("A") {
 		t.Fatal(got, err)
 	}
@@ -74,7 +74,7 @@ func TestBlockIcon(t *testing.T) {
 	if _, _, _, a := img.At(32, 0).RGBA(); a != 0 {
 		t.Fatal("right half isn't clear")
 	}
-	if _, err := s.SetBlockIcon("A", gameFile(t, "unknown"), ""); !errors.Is(err, ErrNoTextures) {
+	if _, err := s.SetBlockIcon("A", gameFile(t, "unknown"), "", ""); !errors.Is(err, ErrNoTextures) {
 		t.Fatal(err)
 	}
 	if got := s.IconBlock("A"); got != "tnt_side" {
@@ -82,20 +82,29 @@ func TestBlockIcon(t *testing.T) {
 	}
 	// A face goes in the middle, and choosing another block keeps it.
 	mobs := gameFile(t, "tnt_side", "sponge", "entity/creeper/creeper", "entity/zombie/zombie")
-	made, err := s.SetBlockIcon("A", mobs, "")
+	made, err := s.SetBlockIcon("A", mobs, "", "")
 	mob := s.IconMob("A")
 	if err != nil || mob == "" || !strings.HasPrefix(made, mob+" on ") {
 		t.Fatal(made, mob, err)
 	}
 	for _, block := range []string{"tnt_side", "sponge"} {
-		if _, err := s.SetBlockIcon("A", mobs, block); err != nil || s.IconMob("A") != mob || s.IconBlock("A") != block {
+		if _, err := s.SetBlockIcon("A", mobs, block, ""); err != nil || s.IconMob("A") != mob || s.IconBlock("A") != block {
 			t.Fatal(s.IconMob("A"), s.IconBlock("A"), err)
 		}
+	}
+	// Choosing a mob keeps the block.
+	for _, want := range []string{"zombie", "creeper"} {
+		if _, err := s.SetBlockIcon("A", mobs, "", want); err != nil || s.IconMob("A") != want || s.IconBlock("A") != "sponge" {
+			t.Fatal(s.IconMob("A"), s.IconBlock("A"), err)
+		}
+	}
+	if _, err := s.SetBlockIcon("A", mobs, "", "pig"); !errors.Is(err, ErrNoTextures) {
+		t.Fatal(err)
 	}
 	// A chosen block is used even if it's the one already there.
 	jar := gameFile(t, "tnt_side", "sponge")
 	for range 2 {
-		if got, err := s.SetBlockIcon("A", jar, "sponge"); err != nil || got != "sponge" {
+		if got, err := s.SetBlockIcon("A", jar, "sponge", ""); err != nil || got != "sponge" {
 			t.Fatal(got, err)
 		}
 	}
@@ -105,7 +114,7 @@ func TestBlockIcon(t *testing.T) {
 	if err := os.WriteFile(s.iconFile("A"), []byte("own picture"), 0o644); err != nil || s.IconBlock("A") != "" {
 		t.Fatal("still says it's a block", err)
 	}
-	if _, err := s.SetBlockIcon("A", jar, "../x"); err == nil {
+	if _, err := s.SetBlockIcon("A", jar, "../x", ""); err == nil {
 		t.Fatal("accepted an unknown block")
 	}
 }
