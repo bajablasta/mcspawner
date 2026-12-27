@@ -49,6 +49,7 @@ With no command, opens the interface.
   remove-mod <world> <mod> remove a mod or modpack
   icon <world>             give a world another random block and mob face as its
                            picture in the multiplayer menu
+  egg                      draw an egg in random colours here
   saves                    list singleplayer worlds
   import <save> [version] [name]
                            copy a singleplayer world
@@ -139,6 +140,8 @@ func run(args []string) error {
 			return errors.New("usage: " + store.App + " icon <world>")
 		}
 		return control(s, supervisor.Request{Op: "icon", World: rest}, "")
+	case "egg":
+		return tui.PrintArt(store.Egg())
 	case "backup":
 		return control(s, supervisor.Request{Op: "backup", World: rest}, "")
 	case "backups":

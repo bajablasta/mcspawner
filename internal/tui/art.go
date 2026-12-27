@@ -46,6 +46,12 @@ func drawArt(img image.Image) []string {
 	return lines
 }
 
+// PrintArt writes a picture to the terminal, in as many colours as it has.
+func PrintArt(img image.Image) error {
+	_, err := lipgloss.Println(strings.Join(drawArt(img), "\n"))
+	return err
+}
+
 // loadArt draws the worlds' pictures ahead, since drawing the screen happens
 // all the time and shouldn't read files.
 func (m *model) loadArt() {

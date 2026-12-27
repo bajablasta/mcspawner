@@ -16,11 +16,16 @@ const EggIcon = "egg"
 // SetEggIcon gives a world a spotted egg in random colours as its icon. It's
 // our own drawing, so it works without Minecraft.
 func (s Store) SetEggIcon(name string) error {
-	data, err := encode(drawEgg(rand.Float64()*360, rand.Float64(), rand.Float64()))
+	data, err := encode(Egg())
 	if err != nil {
 		return err
 	}
 	return s.writeIcon(name, mark(data, EggIcon, ""))
+}
+
+// Egg draws a spotted egg in random colours.
+func Egg() image.Image {
+	return drawEgg(rand.Float64()*360, rand.Float64(), rand.Float64())
 }
 
 // HasEggIcon reports whether a world's icon is an egg that SetEggIcon drew.
