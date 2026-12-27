@@ -3,9 +3,13 @@ package tui
 import (
 	"fmt"
 	"html"
+	"image"
+	"image/color"
+	"image/draw"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +38,7 @@ func TestScreenshots(t *testing.T) {
 		m := phone(t)
 		alex, steve := store.Player{UUID: "1", Name: "Alex"}, store.Player{UUID: "2", Name: "Steve"}
 		m.cfg.Owner = alex
+		m.away = away{ip: "100.64.123.123", name: "my-pc.tail1234.ts.net"}
 		m.worlds = []store.World{
 			{Name: "Cozy Valley", Version: "26.4.1", LastPlayed: now},
 			{Name: "Skyblock", Version: "26.4.1", LastPlayed: day(1, 21, 14)},
@@ -53,7 +58,15 @@ func TestScreenshots(t *testing.T) {
 		return m
 	}
 
+	// The selected world's icon is the logo's egg, which is our own drawing.
 	home := mock()
+	for _, w := range home.worlds {
+		if err := home.store.SetEggIcon(w.Name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	home.art = map[string][]string{"Cozy Valley": drawArt(logo(t))}
+	home.Update(tea.WindowSizeMsg{Width: 62, Height: 28})
 
 	console := mock()
 	console.Update(tea.WindowSizeMsg{Width: 62, Height: 16})
@@ -68,6 +81,9 @@ func TestScreenshots(t *testing.T) {
 	console.homeKey("c")
 
 	settings := mock()
+	if err := settings.store.SetEggIcon("Cozy Valley"); err != nil {
+		t.Fatal(err)
+	}
 	settings.Update(tea.WindowSizeMsg{Width: 62, Height: 24})
 	settings.homeKey("e")
 
@@ -123,6 +139,30 @@ func TestScreenshots(t *testing.T) {
 	}
 }
 
+// logo reads the logo's pixels back out of its picture.
+func logo(t *testing.T) image.Image {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "images", "logo.svg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, 16, 16))
+	paint := func(r image.Rectangle, hex string) {
+		n, err := strconv.ParseUint(hex, 16, 32)
+		if err != nil {
+			t.Fatal(err)
+		}
+		draw.Draw(img, r, image.NewUniform(color.NRGBA{uint8(n >> 16), uint8(n >> 8), uint8(n), 255}), image.Point{}, draw.Src)
+	}
+	back := regexp.MustCompile(`rx="2" fill="#([0-9a-f]{6})"`).FindSubmatch(data)
+	paint(img.Bounds(), string(back[1]))
+	for _, m := range regexp.MustCompile(`<rect x="(\d+)" y="(\d+)" width="1" height="1" fill="#([0-9a-f]{6})"`).FindAllSubmatch(data, -1) {
+		x, _ := strconv.Atoi(string(m[1]))
+		y, _ := strconv.Atoi(string(m[2]))
+		paint(image.Rect(x, y, x+1, y+1), string(m[3]))
+	}
+	return img
+}
+
 var sgr = regexp.MustCompile("\x1b\\[([0-9;]*)m")
 
 // svg draws styled terminal text in a window. Every run of text is pinned to
@@ -140,7 +180,21 @@ func svg(screen string, columns int) string {
 	colors := map[string]string{"31": "#ff7b72", "32": "#56d364", "33": "#e3b341", "36": "#56d4dd"}
 	for row, line := range lines {
 		col, y := 0, bar+pad+float64(row)*lh+14
-		fill, isBold, isDim := "#e6edf3", false, false
+		fill, back, isBold, isDim := "#e6edf3", "", false, false
+		// pixels draws half blocks as rectangles, which leave no gaps.
+		pixels := func(x int, text string) {
+			top := bar + pad + float64(row)*lh
+			for i, r := range []rune(text) {
+				at := top
+				if r == '▄' {
+					at += lh / 2
+				}
+				fmt.Fprintf(&b, `<rect x="%.1f" y="%.0f" width="%.1f" height="%.0f" fill="%s" shape-rendering="crispEdges"/>`+"\n", pad+float64(x+i)*cw, at, cw, lh/2, fill)
+				if r == '▀' && back != "" {
+					fmt.Fprintf(&b, `<rect x="%.1f" y="%.0f" width="%.1f" height="%.0f" fill="%s" shape-rendering="crispEdges"/>`+"\n", pad+float64(x+i)*cw, top+lh/2, cw, lh/2, back)
+				}
+			}
+		}
 		draw := func(text string) {
 			full := ansi.StringWidth(text)
 			body := strings.TrimLeft(text, " ")
@@ -148,6 +202,10 @@ func svg(screen string, columns int) string {
 			body = strings.TrimRight(body, " ")
 			col += full
 			if body == "" {
+				return
+			}
+			if strings.Trim(body, "▀▄") == "" {
+				pixels(x, body)
 				return
 			}
 			f := fill
@@ -165,14 +223,27 @@ func svg(screen string, columns int) string {
 		for _, m := range sgr.FindAllStringSubmatchIndex(line, -1) {
 			draw(ansi.Strip(line[at:m[0]]))
 			at = m[1]
-			for _, code := range strings.Split(line[m[2]:m[3]], ";") {
-				switch {
+			codes := strings.Split(line[m[2]:m[3]], ";")
+			for i := 0; i < len(codes); i++ {
+				switch code := codes[i]; {
 				case code == "" || code == "0":
-					fill, isBold, isDim = "#e6edf3", false, false
+					fill, back, isBold, isDim = "#e6edf3", "", false, false
 				case code == "1":
 					isBold = true
 				case code == "2":
 					isDim = true
+				case (code == "38" || code == "48") && i+4 < len(codes):
+					var rgb [3]int
+					for j := range rgb {
+						rgb[j], _ = strconv.Atoi(codes[i+2+j])
+					}
+					hex := fmt.Sprintf("#%02x%02x%02x", rgb[0], rgb[1], rgb[2])
+					if code == "38" {
+						fill = hex
+					} else {
+						back = hex
+					}
+					i += 4
 				case colors[code] != "":
 					fill = colors[code]
 				}

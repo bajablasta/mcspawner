@@ -1,10 +1,10 @@
-# mcspawner
+# <img src="docs/images/logo.svg" width="40" align="middle" alt=""> mcspawner
 
 A small terminal app for running Minecraft Java worlds as servers on your own
 computer, so you and your friends can join from anywhere.
 
 <p align="center">
-  <img src="docs/images/home.svg" width="640" alt="mcspawner's main screen. Two of four worlds are running. The selected one, Cozy Valley, has 2 players, with the addresses to join it and the available keys.">
+  <img src="docs/images/home.svg" width="640" alt="mcspawner's main screen. Two of four worlds are running. The selected one, Cozy Valley, has 2 players, with its icon, the addresses to join it and the available keys.">
 </p>
 
 - Create worlds, or import and export singleplayer ones
@@ -38,6 +38,13 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 - **After a restart:** run `mcspawner autostart on` once, and the worlds that were running
   start again when you sign in. Stopped ones stay stopped. `autostart off` turns this off.
 - **Versions:** Minecraft 1.7.10 and newer, snapshots included.
+- **Icons:** a world gets a random block with a mob's face on it as its picture in
+  the multiplayer menu, taken from the Minecraft installed on the computer. Without
+  one, it gets an egg in random colours. Icon in a world's settings gives you a
+  random egg, a mob and block of your choosing, or a custom icon from any PNG, JPEG
+  or GIF. `mcspawner icon <world>` picks another at random. The selected world's
+  picture is also shown in mcspawner itself, and `mcspawner egg` draws a random
+  egg just for fun.
 - **Whitelist:** new worlds only let you in until you add others.
 - **Importing** copies a singleplayer world and never changes the original.
 - **Updating** backs up the world first. Once Minecraft has opened a world in a newer

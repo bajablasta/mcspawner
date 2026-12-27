@@ -16,7 +16,7 @@ var errAlreadyServing = errors.New("a supervisor is already running")
 
 // Protocol changes whenever clients and supervisors of different builds would
 // misunderstand each other.
-const Protocol = 12
+const Protocol = 17
 
 // several is the first protocol where more than one world could run.
 const several = 7
@@ -80,14 +80,14 @@ type Request struct {
 	Op string `json:"op"` // start, stop, restart, kill, command, set, separate,
 	// or a job: create, backup, restore, import, export, update, allow, disallow,
 	// delete, undelete, create-fabric, create-pack, add-mod, add-pack, remove-mod
-	// (which removes modpacks too), mod-on, mod-off
+	// (which removes modpacks too), mod-on, mod-off, icon
 	World   string `json:"world,omitempty"`
 	File    string `json:"file,omitempty"`    // backup to restore
 	Source  string `json:"source,omitempty"`  // folder to import
 	Version string `json:"version,omitempty"` // Minecraft version for a new world, import or update, or a mod's or modpack's
 	Target  string `json:"target,omitempty"`  // singleplayer name for an export
-	Key     string `json:"key,omitempty"`
-	Value   string `json:"value,omitempty"` // of a setting, or which player, mod or modpack
+	Key     string `json:"key,omitempty"`     // of a setting, or which mob for an icon
+	Value   string `json:"value,omitempty"`   // of a setting, or which player, mod, modpack or icon block
 	Text    string `json:"text,omitempty"`
 	// For a new world:
 	MemoryMB int               `json:"memoryMB,omitempty"`

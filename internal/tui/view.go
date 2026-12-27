@@ -173,8 +173,7 @@ func (m *model) homeView() string {
 		keys = append(keys, "b", "backups", "e", "settings", "x", "export")
 	}
 	keys = append(keys, "n", "add world", "?", "more", "q", "quit")
-	b.WriteString(m.keys(keys...))
-	return b.String()
+	return m.withArt(b.String(), m.keys(keys...))
 }
 
 // newerNote mentions a newer release for the world in the header. It never

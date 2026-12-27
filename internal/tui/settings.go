@@ -101,12 +101,183 @@ func (m *model) settings(name string) {
 	}
 	port := f.text("Port", "Players have this in the address they saved, so only change it if you have to.", "server-port", fmt.Sprint(store.FirstPort))
 	items = append(items, port,
+		item{label: "Icon", detail: m.iconDetail(name), run: func(m *model) tea.Cmd { m.icon(name, w.Version); return nil }},
 		item{label: "Minecraft version", detail: w.Version, run: func(m *model) tea.Cmd { return m.versions(name, w.Version) }},
 		item{label: "All settings", run: func(m *model) tea.Cmd { m.allRow = 0; m.allSettings(name); return nil }},
 		item{label: "Delete world", run: func(m *model) tea.Cmd { m.deleteWorld(name); return nil }})
 	m.pick("Settings for "+name, items)
 	m.list.reload = f.open
 	m.list.row, m.list.selected = &m.settingsRow, m.settingsRow
+}
+
+// iconDetail says what a world's picture is.
+func (m *model) iconDetail(name string) string {
+	block, mob := m.store.IconBlock(name), m.store.IconMob(name)
+	switch {
+	case block != "" && mob != "":
+		return plain(mob) + " on " + plain(block)
+	case block != "":
+		return plain(block)
+	case m.store.HasEggIcon(name):
+		return "egg"
+	case m.store.IconImage(name) != nil:
+		return "custom icon"
+	case m.store.HasIcon(name):
+		return "not a 64×64 PNG" // so Minecraft won't show it
+	}
+	return "none yet"
+}
+
+// icon offers the kinds of picture: an egg, a block with a mob on it, or one of
+// the user's own. The second needs the pictures from a Minecraft installed here.
+func (m *model) icon(name, version string) {
+	egg := m.iconChoice(name, "Random egg", sup.Request{Op: "icon", World: name, Value: store.EggIcon})
+	items := []item{egg}
+	note := "A running world shows a new icon after a restart."
+	if len(store.InstalledGames(version)) == 0 {
+		note = "Mob and block needs Minecraft installed on this computer. " + note
+	} else {
+		items = append(items, item{label: "Mob and block", run: func(m *model) tea.Cmd { m.iconMobBlock(name, version); return nil }})
+	}
+	items = append(items, item{label: "Custom icon", run: func(m *model) tea.Cmd { m.iconFile(name, version); return nil }})
+	current := -1
+	switch {
+	case m.store.HasEggIcon(name):
+		current = 0
+	case m.store.IconBlock(name) != "":
+		if len(items) > 2 {
+			current = 1
+		}
+	case m.store.HasIcon(name):
+		current = len(items) - 1
+	}
+	m.pick("Icon for "+name, items)
+	if current >= 0 {
+		m.list.items[current].detail, m.list.selected = "current", current
+	}
+	m.list.back = func(m *model) { m.settings(name) }
+	m.list.note = note
+}
+
+// iconFile asks which picture file to use.
+func (m *model) iconFile(name, version string) {
+	m.ask("Custom icon for "+name, "Paste the file's full path, or drag the file into this window. PNG, JPEG or GIF; the middle square is used.", "", func(m *model, typed string) tea.Cmd {
+		path := picturePath(typed)
+		if path == "" {
+			m.icon(name, version)
+			return nil
+		}
+		m.settings(name)
+		m.send(sup.Request{Op: "icon-file", World: name, Value: path})
+		return nil
+	})
+	m.question.back = func(m *model) { m.icon(name, version) }
+}
+
+// picturePath turns what was typed, pasted or dropped into a full path. The
+// supervisor runs somewhere else, so a relative one would mean another file.
+func picturePath(typed string) string {
+	p := strings.TrimSpace(typed)
+	if len(p) > 1 && (p[0] == '"' || p[0] == '\'') && p[len(p)-1] == p[0] {
+		p = p[1 : len(p)-1]
+	}
+	full := fullPath(p)
+	// Dropping a file into a Mac or Linux terminal writes it as a shell would
+	// need it. A name that exists as typed is taken as it is.
+	if _, err := os.Stat(full); err != nil && filepath.Separator == '/' {
+		full = fullPath(unshell(strings.TrimSpace(typed)))
+	}
+	return full
+}
+
+func fullPath(p string) string {
+	if p == "" {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(p, "~"); ok && (rest == "" || rest[0] == '/' || rest[0] == filepath.Separator) {
+		if home, err := os.UserHomeDir(); err == nil {
+			p = filepath.Join(home, rest)
+		}
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	return p
+}
+
+// unshell undoes a shell's quotes and backslashes.
+func unshell(word string) string {
+	var out strings.Builder
+	quote, escaped := rune(0), false
+	for _, r := range word {
+		switch {
+		case escaped:
+			out.WriteRune(r)
+			escaped = false
+		case r == '\\' && quote != '\'':
+			escaped = true
+		case r == quote:
+			quote = 0
+		case quote == 0 && (r == '\'' || r == '"'):
+			quote = r
+		default:
+			out.WriteRune(r)
+		}
+	}
+	return out.String()
+}
+
+func (m *model) iconMobBlock(name, version string) {
+	back := func(m *model) { m.iconMobBlock(name, version) }
+	part := func(v string) string {
+		if v == "" {
+			return "random"
+		}
+		return plain(v)
+	}
+	block, mob := m.store.IconBlock(name), m.store.IconMob(name)
+	m.pick("Mob and block for "+name, []item{
+		m.iconChoice(name, "Random", sup.Request{Op: "icon", World: name}),
+		{label: "Block", detail: part(block), run: func(m *model) tea.Cmd {
+			m.iconPick(name, "Icon block for "+name, "block", store.IconBlocks(), block, back,
+				func(v string) sup.Request { return sup.Request{Op: "icon", World: name, Value: v} })
+			return nil
+		}},
+		{label: "Mob", detail: part(mob), run: func(m *model) tea.Cmd {
+			m.iconPick(name, "Icon mob for "+name, "mob", store.IconMobs(), mob, back,
+				func(v string) sup.Request { return sup.Request{Op: "icon", World: name, Key: v} })
+			return nil
+		}},
+	})
+	m.list.back = func(m *model) { m.icon(name, version) }
+	m.list.note = "A running world shows a new icon after a restart."
+}
+
+// iconChoice is a line that asks for a new picture and goes back to settings.
+func (m *model) iconChoice(name, label string, r sup.Request) item {
+	return item{label: label, run: func(m *model) tea.Cmd {
+		m.settings(name)
+		m.send(r)
+		return nil
+	}}
+}
+
+// iconPick lists what one half of a world's picture can be. Choosing one keeps
+// the other half.
+func (m *model) iconPick(name, title, kind string, values []string, current string, back func(*model), request func(string) sup.Request) {
+	var items []item
+	at := 0
+	for _, v := range values {
+		it := m.iconChoice(name, plain(v), request(v))
+		if v == current {
+			at, it.detail = len(items), "current"
+		}
+		items = append(items, it)
+	}
+	m.pick(title, items)
+	m.list.selected = at
+	m.list.back = back
+	m.list.note = "Choosing a " + kind + " keeps the rest of the icon. A running world shows it after a restart."
 }
 
 // deleteWorld wants the name typed out, so that it can't happen by accident.
