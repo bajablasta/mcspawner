@@ -35,6 +35,8 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 - **Memory:** each world can use up to 4 GB unless you change it. mcspawner warns you before
   the running worlds could need more than the computer has.
 - **The computer has to be on and awake** for anyone to play.
+- **After a restart:** run `mcspawner autostart on` once, and the worlds that were running
+  start again when you sign in. Stopped ones stay stopped. `autostart off` turns this off.
 - **Versions:** Minecraft 1.7.10 and newer, snapshots included.
 - **Whitelist:** new worlds only let you in until you add others.
 - **Importing** copies a singleplayer world and never changes the original.

@@ -58,6 +58,33 @@ func (s Store) SaveRunning(list []Running) error {
 	return WriteJSON(s.runFile(), append([]Running{}, list...))
 }
 
+func (s Store) upFile() string { return filepath.Join(s.Root, "up.json") }
+
+// Up lists the worlds that were started and haven't been stopped since. It
+// outlasts the computer shutting down, unlike the servers in Running.
+func (s Store) Up() []string {
+	var names []string
+	if ReadJSON(s.upFile(), &names) != nil {
+		return nil
+	}
+	return names
+}
+
+// SetUp adds a world to Up or takes it off.
+func (s Store) SetUp(name string, up bool) error {
+	names := s.Up()
+	i := slices.IndexFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
+	switch {
+	case up && i < 0:
+		names = append(names, name)
+	case !up && i >= 0:
+		names = slices.Delete(names, i, i+1)
+	default:
+		return nil
+	}
+	return WriteJSON(s.upFile(), append([]string{}, names...))
+}
+
 // Port is where players join a world.
 func (s Store) Port(name string) int {
 	return portIn(s.readProps(name))

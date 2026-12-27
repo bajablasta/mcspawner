@@ -19,6 +19,10 @@ import (
 const (
 	logLimit  = 1000
 	idleAfter = 10 * time.Second
+	// A server that dies by itself stays on the list of worlds to start again
+	// for this long. Shutting the computer down ends the servers first, and the
+	// supervisor before the time is up.
+	forgetAfter = time.Minute
 )
 
 type supervisor struct {
@@ -64,6 +68,7 @@ func Serve(s store.Store) error {
 
 	sv := newSupervisor(s, l)
 	sv.reattach()
+	sv.resume()
 	go sv.tick(l)
 	for {
 		c, err := l.Accept()
@@ -100,7 +105,45 @@ func (sv *supervisor) each() []*server {
 }
 
 func (sv *supervisor) busy() bool {
-	return slices.ContainsFunc(sv.each(), func(s *server) bool { return s.live() || s.state.Task != "" })
+	return slices.ContainsFunc(sv.each(), func(s *server) bool { return s.live() || s.state.Task != "" || !s.diedAt.IsZero() })
+}
+
+// forget takes worlds that died a while ago off the list of ones to start
+// again. The lock must be held.
+func (sv *supervisor) forget(after time.Duration) {
+	for _, s := range sv.each() {
+		if !s.diedAt.IsZero() && time.Since(s.diedAt) >= after {
+			s.setUp(false)
+		}
+	}
+}
+
+// resume starts the worlds that were up when the computer went down, if that's
+// wanted. Ones that reattach found are left alone.
+func (sv *supervisor) resume() {
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	if cfg, err := sv.store.LoadConfig(); err != nil || !cfg.Resume {
+		return
+	}
+	for _, name := range sv.store.Up() {
+		if _, err := os.Stat(sv.store.WorldDir(name)); errors.Is(err, os.ErrNotExist) {
+			if err := sv.store.SetUp(name, false); err != nil {
+				log.Print(err)
+			}
+			continue
+		}
+		s := sv.server(name)
+		if s.live() {
+			continue
+		}
+		log.Printf("starting %s again", name)
+		s.resuming = true
+		if err := s.start(); err != nil {
+			log.Printf("couldn't start %s again: %v", name, err)
+			s.state.Error, s.resuming = err.Error(), false
+		}
+	}
 }
 
 // tick refreshes memory use and ends the supervisor once it has nothing to do.
@@ -116,6 +159,7 @@ func (sv *supervisor) tick(l net.Listener) {
 				s.publish()
 			}
 		}
+		sv.forget(forgetAfter)
 		if len(sv.clients) > 0 || sv.busy() {
 			sv.idle = time.Now()
 		}
@@ -234,7 +278,7 @@ func (sv *supervisor) do(r Request) (string, error) {
 		case "start":
 			return "", s.start()
 		case "stop":
-			return "", s.stop()
+			return "", s.stopForGood()
 		case "restart":
 			return "", s.startAgain()
 		case "kill":
@@ -248,6 +292,7 @@ func (sv *supervisor) do(r Request) (string, error) {
 // retire makes way for a newer build, unless there's still something to look
 // after or another window is using this one.
 func (sv *supervisor) retire() error {
+	sv.forget(0) // the computer evidently isn't shutting down
 	if sv.busy() || len(sv.clients) > 1 {
 		return errors.New("still in use")
 	}
@@ -292,6 +337,7 @@ func (sv *supervisor) reattach() {
 		}
 		s := sv.server(rec.World)
 		s.proc, s.extra = p, rec.Extra
+		s.setUp(true)
 		s.state = State{Phase: Running, World: rec.World, Version: rec.Version, Port: rec.Port, StartedAt: rec.StartedAt, PID: rec.PID, Reattached: true, NotSaving: rec.NotSaving}
 		go func() {
 			p.wait()

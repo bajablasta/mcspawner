@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
+	"mcspawner/internal/autostart"
 	"mcspawner/internal/fetch"
 	"mcspawner/internal/store"
 	"mcspawner/internal/supervisor"
@@ -23,6 +25,8 @@ With no command, opens the interface.
   start <world>            start a world and wait until it's ready
   stop [world]             save and stop; the name is only needed if several run
   stop --all               stop every world
+  autostart [on|off]       start the worlds that were running again after the
+                           computer restarts
   restart [world]          save, stop and start again
   say [--to <world>] <command>
                            send a console command
@@ -82,6 +86,20 @@ func run(args []string) error {
 			return err
 		}
 		return supervisor.Interrupt(pid)
+	case "autostart":
+		return setAutostart(s, rest)
+	case "resume": // internal: run at sign-in, see package autostart
+		if rest != "" {
+			os.Setenv(strings.ToUpper(store.App)+"_ROOT", rest)
+			s = store.Open()
+		}
+		// The supervisor starts the worlds itself as it comes up.
+		c, _, err := connect(s)
+		if err != nil {
+			return err
+		}
+		c.Close()
+		return nil
 	case "create":
 		if len(args) > 1 && args[1] == "--pack" {
 			if len(args) < 4 || len(args) > 5 {
@@ -259,6 +277,66 @@ func run(args []string) error {
 	}
 	fmt.Fprint(os.Stderr, usage)
 	return fmt.Errorf("unknown command %q", args[0])
+}
+
+func setAutostart(s store.Store, value string) error {
+	cfg, err := s.LoadConfig()
+	if err != nil {
+		return err
+	}
+	switch value {
+	case "":
+		if cfg.Resume {
+			fmt.Println("on")
+		} else {
+			fmt.Println("off")
+		}
+		return nil
+	case "on":
+		// An older supervisor that's still busy would neither remember which
+		// worlds are up nor keep this setting.
+		c, states, err := connect(s)
+		if err != nil {
+			return err
+		}
+		c.Close()
+		if c.Protocol < supervisor.Protocol {
+			return errors.New("an older version is still working in the background; run " + store.App + " stop --all, close every " + store.App + " window, wait 10 seconds and try again")
+		}
+		if !cfg.Resume {
+			// Forget what was left over from while this was off.
+			up := running(states)
+			for _, name := range s.Up() {
+				if !slices.ContainsFunc(up, func(n string) bool { return strings.EqualFold(n, name) }) {
+					if err := s.SetUp(name, false); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		note, err := autostart.Enable(s.Root)
+		if err != nil {
+			return err
+		}
+		cfg.Resume = true
+		if err := s.SaveConfig(cfg); err != nil {
+			return err
+		}
+		fmt.Println("Worlds that are running when the computer shuts down will start again.")
+		fmt.Println(note)
+		return nil
+	case "off":
+		if err := autostart.Disable(s.Root); err != nil {
+			return err
+		}
+		cfg.Resume = false
+		if err := s.SaveConfig(cfg); err != nil {
+			return err
+		}
+		fmt.Println("Worlds will stay stopped after the computer restarts.")
+		return nil
+	}
+	return errors.New("usage: " + store.App + " autostart [on|off]")
 }
 
 // control sends one request, then follows along until its world reaches the

@@ -31,6 +31,12 @@ type server struct {
 	restart  bool
 	copying  bool          // its files are being copied while it runs
 	saved    chan struct{} // closed when the server reports a finished save
+	// diedAt is when it stopped without being asked to, while that might still
+	// turn out to be the computer shutting down.
+	diedAt time.Time
+	// resuming is set while it starts again by itself after a restart of the
+	// computer. Failing then doesn't take it off the list, so it's tried again.
+	resuming bool
 }
 
 func (s *server) live() bool { return s.state.Phase != Stopped }
@@ -74,6 +80,7 @@ func (s *server) start() error {
 	s.cancel, s.expected, s.restart = cancel, false, false
 	s.state = State{Phase: Preparing, World: w.Name, Version: w.Version, Port: port, Detail: "Checking files"}
 	s.lines, s.extra = nil, extra
+	s.setUp(true)
 	sv.broadcast(Event{World: w.Name, Reset: true})
 	s.publish()
 	go s.run(ctx, w, fmt.Sprint(port))
@@ -112,6 +119,14 @@ func (sv *supervisor) checkPorts(name string, port int, extra map[string]int) er
 	return nil
 }
 
+// setUp records whether to start this world again after the computer restarts.
+func (s *server) setUp(up bool) {
+	s.diedAt = time.Time{}
+	if err := s.sv.store.SetUp(s.state.World, up); err != nil {
+		log.Printf("couldn't record that %s should be up (%v): %v", s.state.World, up, err)
+	}
+}
+
 func (s *server) startAgain() error {
 	if s.state.Phase != Running && s.state.Phase != Starting {
 		return fmt.Errorf("%s is %s; try again in a moment", s.state.World, s.state.Phase)
@@ -142,6 +157,7 @@ func (s *server) kill() error {
 	}
 	s.expected = true
 	s.setRestart(false)
+	s.setUp(false)
 	return s.proc.kill()
 }
 
@@ -173,6 +189,16 @@ func (s *server) stop() error {
 	return nil
 }
 
+// stopForGood is a stop that somebody asked for, so the world stays down even
+// if the computer restarts.
+func (s *server) stopForGood() error {
+	err := s.stop()
+	if err == nil {
+		s.setUp(false)
+	}
+	return err
+}
+
 func (s *server) command(text string) error {
 	text = strings.TrimPrefix(strings.TrimSpace(clean(text)), "/")
 	if text == "" {
@@ -182,7 +208,7 @@ func (s *server) command(text string) error {
 		return fmt.Errorf("%s is %s; try again in a moment", s.state.World, s.state.Phase)
 	}
 	if strings.EqualFold(text, "stop") {
-		return s.stop()
+		return s.stopForGood()
 	}
 	if s.stdin == nil {
 		return errors.New("console unavailable until the server restarts")
@@ -259,7 +285,7 @@ func (s *server) run(ctx context.Context, w store.World, port string) {
 		sv.mu.Unlock()
 		return
 	}
-	s.stdin, s.proc = stdin, proc
+	s.stdin, s.proc, s.resuming = stdin, proc, false
 	s.state.Phase, s.state.Detail, s.state.PID, s.state.StartedAt = Starting, "Loading the world", proc.pid, time.Now()
 	sv.record()
 	log.Printf("started %s (%s), pid %d, port %s", w.Name, w.Version, proc.pid, port)
@@ -319,21 +345,28 @@ func (s *server) finish(err error) {
 	if s.cancel != nil {
 		s.cancel()
 	}
-	proc := s.proc
+	proc, resuming := s.proc, s.resuming
+	s.resuming = false
 	s.stdin, s.proc, s.cancel, s.restart = nil, nil, nil, false
 	if proc != nil {
 		proc.close()
 		s.sv.record()
 	}
 	s.state = State{Phase: Stopped, World: s.state.World, Task: s.state.Task, Restarting: again}
-	if err != nil && !s.expected {
-		s.state.Error = err.Error()
+	if !s.expected {
+		if !resuming {
+			s.diedAt = time.Now() // see forget
+		}
+		if err != nil {
+			s.state.Error = err.Error()
+		}
 	}
 	log.Printf("%s stopped (asked for: %v, result: %v)", s.state.World, s.expected, err)
 	s.publish()
 	if again {
 		if err := s.start(); err != nil {
 			s.state.Error, s.state.Restarting = err.Error(), false
+			s.setUp(false)
 			s.publish()
 		}
 	}

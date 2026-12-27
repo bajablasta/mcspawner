@@ -16,7 +16,7 @@ var errAlreadyServing = errors.New("a supervisor is already running")
 
 // Protocol changes whenever clients and supervisors of different builds would
 // misunderstand each other.
-const Protocol = 11
+const Protocol = 12
 
 // several is the first protocol where more than one world could run.
 const several = 7

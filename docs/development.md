@@ -30,4 +30,3 @@ MCSPAWNER_SCREENSHOTS=1 go test ./internal/tui -run TestScreenshots
 ## Planned
 
 - Moving worlds with mods to a newer Minecraft version
-- Starting at sign-in

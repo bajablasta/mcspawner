@@ -2,6 +2,8 @@
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +32,20 @@ const DefaultMemoryMB = 4096
 // PackMemoryMB is what a world made from a modpack starts with instead.
 const PackMemoryMB = 6144
 
+// EntryName is what this folder's autostart entry is called. A trial folder has
+// its own, so that it can't replace or remove the real one.
+func (s Store) EntryName() string {
+	root, usual := filepath.Clean(s.Root), filepath.Clean(defaultRoot())
+	if runtime.GOOS == "windows" {
+		root, usual = strings.ToLower(root), strings.ToLower(usual)
+	}
+	if root == usual {
+		return App
+	}
+	sum := sha256.Sum256([]byte(root))
+	return App + "-" + hex.EncodeToString(sum[:6])
+}
+
 // Store is rooted at one folder holding worlds, server versions and Java.
 type Store struct{ Root string }
 
@@ -55,6 +71,8 @@ type Config struct {
 	EULAAccepted bool   `json:"eulaAccepted"`
 	Owner        Player `json:"owner"`
 	ActiveWorld  string `json:"activeWorld"` // the last one started
+	// Resume starts the worlds in Up again after the computer has restarted.
+	Resume bool `json:"resume,omitempty"`
 }
 
 type World struct {

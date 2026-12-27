@@ -202,10 +202,11 @@ func (m *model) current() string {
 	return m.worlds[m.selected].Name
 }
 
-// saveConfig keeps the active world the supervisor may have written meanwhile.
+// saveConfig keeps what may have been written meanwhile: the active world by
+// the supervisor, and autostart by the command line.
 func (m *model) saveConfig() tea.Cmd {
 	if disk, err := m.store.LoadConfig(); err == nil {
-		m.cfg.ActiveWorld = disk.ActiveWorld
+		m.cfg.ActiveWorld, m.cfg.Resume = disk.ActiveWorld, disk.Resume
 	}
 	if err := m.store.SaveConfig(m.cfg); err != nil {
 		m.say(err.Error(), true)
