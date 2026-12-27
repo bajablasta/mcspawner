@@ -234,6 +234,12 @@ func (s *server) run(ctx context.Context, w store.World, port string) {
 		defer sv.mu.Unlock()
 		s.finish(err)
 	}
+	// The icon is only for show, so failing to make one doesn't stop the start.
+	if !sv.store.HasIcon(w.Name) {
+		if _, err := sv.blockIcon(ctx, w, s.detail); err != nil {
+			log.Printf("no icon for %s: %v", w.Name, err)
+		}
+	}
 	loaded, err := fetch.LockVersion(ctx, w.Version, func() { s.detail("Waiting for another world on " + w.Version + " to load") })
 	if err != nil {
 		fail(err)

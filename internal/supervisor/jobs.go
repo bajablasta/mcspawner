@@ -19,7 +19,7 @@ const saveTimeout = 60 * time.Second
 func isJob(op string) bool {
 	switch op {
 	case "create", "backup", "restore", "import", "export", "update", "allow", "disallow", "delete", "undelete",
-		"create-fabric", "create-pack", "add-mod", "add-pack", "remove-mod", "mod-on", "mod-off":
+		"create-fabric", "create-pack", "add-mod", "add-pack", "remove-mod", "mod-on", "mod-off", "icon":
 		return true
 	}
 	return false
@@ -43,6 +43,8 @@ func (sv *supervisor) job(r Request) (string, error) {
 		return "Deleted " + r.World + ". You can restore it from Add world.", sv.delete(r.World)
 	case "undelete":
 		return sv.undelete(r.File, r.World)
+	case "icon":
+		return sv.reroll(r.World)
 	case "allow", "disallow":
 		return sv.allow(r.World, r.Value, r.Op == "allow")
 	case "export":

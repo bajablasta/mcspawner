@@ -16,7 +16,7 @@ var errAlreadyServing = errors.New("a supervisor is already running")
 
 // Protocol changes whenever clients and supervisors of different builds would
 // misunderstand each other.
-const Protocol = 12
+const Protocol = 13
 
 // several is the first protocol where more than one world could run.
 const several = 7
@@ -80,7 +80,7 @@ type Request struct {
 	Op string `json:"op"` // start, stop, restart, kill, command, set, separate,
 	// or a job: create, backup, restore, import, export, update, allow, disallow,
 	// delete, undelete, create-fabric, create-pack, add-mod, add-pack, remove-mod
-	// (which removes modpacks too), mod-on, mod-off
+	// (which removes modpacks too), mod-on, mod-off, icon
 	World   string `json:"world,omitempty"`
 	File    string `json:"file,omitempty"`    // backup to restore
 	Source  string `json:"source,omitempty"`  // folder to import

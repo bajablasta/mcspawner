@@ -45,6 +45,7 @@ type versionInfo struct {
 	JavaVersion struct{ MajorVersion int }
 	Downloads   struct {
 		Server *struct{ SHA1, URL string }
+		Client *struct{ SHA1, URL string }
 	}
 }
 

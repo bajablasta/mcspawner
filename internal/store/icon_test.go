@@ -1,0 +1,72 @@
+package store
+
+import (
+	"archive/zip"
+	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// gameFile makes a jar with a texture for each block, red on the left.
+func gameFile(t *testing.T, blocks ...string) string {
+	path := filepath.Join(t.TempDir(), "game.jar")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	z := zip.NewWriter(f)
+	for _, b := range blocks {
+		img := image.NewNRGBA(image.Rect(0, 0, 16, 48)) // animated
+		for y := range 16 {
+			for x := range 8 {
+				img.Set(x, y, color.NRGBA{255, 0, 0, 255})
+			}
+		}
+		w, err := z.Create("assets/minecraft/textures/block/" + b + ".png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		png.Encode(w, img)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestBlockIcon(t *testing.T) {
+	s := Store{Root: t.TempDir()}
+	if err := s.CreateWorld("A", "1.21"); err != nil {
+		t.Fatal(err)
+	}
+	if s.HasIcon("A") {
+		t.Fatal("new world has an icon")
+	}
+	got, err := s.SetBlockIcon("A", gameFile(t, "tnt_side"))
+	if err != nil || got != "tnt side" || !s.HasIcon("A") {
+		t.Fatal(got, err)
+	}
+	f, err := os.Open(s.iconFile("A"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil || img.Bounds().Dx() != 64 || img.Bounds().Dy() != 64 {
+		t.Fatal(err)
+	}
+	if r, _, _, a := img.At(31, 63).RGBA(); r != 0xffff || a != 0xffff {
+		t.Fatal("left half isn't red")
+	}
+	if _, _, _, a := img.At(32, 0).RGBA(); a != 0 {
+		t.Fatal("right half isn't clear")
+	}
+	if _, err := s.SetBlockIcon("A", gameFile(t, "unknown")); !errors.Is(err, ErrNoTextures) {
+		t.Fatal(err)
+	}
+}

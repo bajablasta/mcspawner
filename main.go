@@ -47,6 +47,8 @@ With no command, opens the interface.
   create --pack <modpack> <name> [modpack version]
                            add a new world with a modpack in it
   remove-mod <world> <mod> remove a mod or modpack
+  icon <world>             give a world another random block as its picture in
+                           the multiplayer menu
   saves                    list singleplayer worlds
   import <save> [version] [name]
                            copy a singleplayer world
@@ -132,6 +134,11 @@ func run(args []string) error {
 		return importSave(s, args[1:])
 	case "switch":
 		return errors.New("several worlds can run at once now, so just start the other one, and stop this one if you're done with it")
+	case "icon":
+		if rest == "" {
+			return errors.New("usage: " + store.App + " icon <world>")
+		}
+		return control(s, supervisor.Request{Op: "icon", World: rest}, "")
 	case "backup":
 		return control(s, supervisor.Request{Op: "backup", World: rest}, "")
 	case "backups":
