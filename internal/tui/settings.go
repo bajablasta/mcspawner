@@ -121,7 +121,7 @@ func (m *model) iconDetail(name string) string {
 	case m.store.HasEggIcon(name):
 		return "egg"
 	case m.store.HasIcon(name):
-		return "custom picture"
+		return "custom icon"
 	}
 	return "none yet"
 }
@@ -137,7 +137,7 @@ func (m *model) icon(name, version string) {
 	} else {
 		items = append(items, item{label: "Mob and block", run: func(m *model) tea.Cmd { m.iconMobBlock(name, version); return nil }})
 	}
-	items = append(items, item{label: "Custom picture", run: func(m *model) tea.Cmd { m.iconFile(name, version); return nil }})
+	items = append(items, item{label: "Custom icon", run: func(m *model) tea.Cmd { m.iconFile(name, version); return nil }})
 	current := -1
 	switch {
 	case m.store.HasEggIcon(name):
@@ -159,7 +159,7 @@ func (m *model) icon(name, version string) {
 
 // iconFile asks which picture file to use.
 func (m *model) iconFile(name, version string) {
-	m.ask("Picture for "+name, "Paste the file's full path, or drag the file into this window. PNG, JPEG or GIF; the middle square is used.", "", func(m *model, typed string) tea.Cmd {
+	m.ask("Custom icon for "+name, "Paste the file's full path, or drag the file into this window. PNG, JPEG or GIF; the middle square is used.", "", func(m *model, typed string) tea.Cmd {
 		path := picturePath(typed)
 		if path == "" {
 			m.icon(name, version)

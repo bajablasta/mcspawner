@@ -47,7 +47,7 @@ func (sv *supervisor) job(r Request) (string, error) {
 		return sv.newIcon(r.World, func(w store.World) (string, error) { return sv.drawIcon(w, r.Value, r.Key) })
 	case "icon-file":
 		return sv.newIcon(r.World, func(w store.World) (string, error) {
-			return "your picture", sv.store.SetCustomIcon(w.Name, r.Value)
+			return "your custom icon", sv.store.SetCustomIcon(w.Name, r.Value)
 		})
 	case "allow", "disallow":
 		return sv.allow(r.World, r.Value, r.Op == "allow")

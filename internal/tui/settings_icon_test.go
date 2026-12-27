@@ -30,7 +30,7 @@ func TestIconChoices(t *testing.T) {
 		t.Errorf("settings: %s", got)
 	}
 	m.icon("Mon", "1.21.1")
-	if got := labels(); got != "Random egg|Custom picture" {
+	if got := labels(); got != "Random egg|Custom icon" {
 		t.Errorf("choices without Minecraft: %s", got)
 	}
 
@@ -45,7 +45,7 @@ func TestIconChoices(t *testing.T) {
 		}
 	}
 	m.icon("Mon", "1.21.1")
-	if got := labels(); got != "Random egg|Mob and block|Custom picture" {
+	if got := labels(); got != "Random egg|Mob and block|Custom icon" {
 		t.Errorf("choices with Minecraft: %s", got)
 	}
 	m.iconMobBlock("Mon", "1.21.1")
