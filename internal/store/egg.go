@@ -65,13 +65,10 @@ func drawEgg(hue, spotTurn, backTurn float64) image.Image {
 }
 
 // inEgg reports whether a pixel is part of the egg, which is wider towards the
-// bottom. Each row has one more pixel on the left than a rounded shape would.
+// bottom.
 func inEgg(x, y int) bool {
 	t := float64(y-8) / 6.6
-	inShape := func(x int) bool {
-		return math.Abs(t) <= 1 && math.Abs(float64(x)-7.5) <= 5.4*math.Sqrt(1-t*t)*(1+.16*t)
-	}
-	return inShape(x) || inShape(x+1)
+	return math.Abs(t) <= 1 && math.Abs(float64(x)-7.5) <= 5.4*math.Sqrt(1-t*t)*(1+.16*t)
 }
 
 // spotPixels are the pixels of a spot, from its top left one.
