@@ -1,6 +1,4 @@
-# mcspawner
-
-<img src="docs/images/logo.svg" width="96" alt="mcspawner's logo, a spotted egg">
+# <img src="docs/images/logo.svg" width="40" align="middle" alt=""> mcspawner
 
 A small terminal app for running Minecraft Java worlds as servers on your own
 computer, so you and your friends can join from anywhere.
