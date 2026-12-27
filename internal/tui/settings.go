@@ -100,9 +100,8 @@ func (m *model) settings(name string) {
 		}
 	}
 	port := f.text("Port", "Players have this in the address they saved, so only change it if you have to.", "server-port", fmt.Sprint(store.FirstPort))
-	items = append(items, port)
-	items = append(items, m.iconItems(name, w.Version)...)
-	items = append(items,
+	items = append(items, port,
+		item{label: "Icon", detail: m.iconDetail(name), run: func(m *model) tea.Cmd { m.icon(name, w.Version); return nil }},
 		item{label: "Minecraft version", detail: w.Version, run: func(m *model) tea.Cmd { return m.versions(name, w.Version) }},
 		item{label: "All settings", run: func(m *model) tea.Cmd { m.allRow = 0; m.allSettings(name); return nil }},
 		item{label: "Delete world", run: func(m *model) tea.Cmd { m.deleteWorld(name); return nil }})
@@ -111,24 +110,14 @@ func (m *model) settings(name string) {
 	m.list.row, m.list.selected = &m.settingsRow, m.settingsRow
 }
 
-// iconItems are the settings for a world's picture. Without Minecraft here
-// there are no blocks or mobs to choose between, only eggs.
-func (m *model) iconItems(name, version string) []item {
-	block := m.iconName(name, m.store.IconBlock(name))
-	if len(store.InstalledGames(version)) == 0 {
-		return []item{{label: "Icon", detail: block, run: func(m *model) tea.Cmd { m.iconEggOnly(name); return nil }}}
-	}
-	return []item{
-		{label: "Icon block", detail: block, run: func(m *model) tea.Cmd { m.iconBlocks(name); return nil }},
-		{label: "Icon mob", detail: m.iconName(name, m.store.IconMob(name)), run: func(m *model) tea.Cmd { m.iconMobs(name); return nil }},
-	}
-}
-
-// iconName describes one half of a world's picture, given what it is.
-func (m *model) iconName(name, part string) string {
+// iconDetail says what a world's picture is.
+func (m *model) iconDetail(name string) string {
+	block, mob := m.store.IconBlock(name), m.store.IconMob(name)
 	switch {
-	case part != "":
-		return plain(part)
+	case block != "" && mob != "":
+		return plain(mob) + " on " + plain(block)
+	case block != "":
+		return plain(block)
 	case m.store.HasEggIcon(name):
 		return "egg"
 	case m.store.HasIcon(name):
@@ -137,20 +126,51 @@ func (m *model) iconName(name, part string) string {
 	return "none yet"
 }
 
-func (m *model) iconBlocks(name string) {
-	m.iconPick(name, "Icon block for "+name, "block", store.IconBlocks(), m.store.IconBlock(name),
-		func(v string) sup.Request { return sup.Request{Op: "icon", World: name, Value: v} })
-}
-
-func (m *model) iconMobs(name string) {
-	m.iconPick(name, "Icon mob for "+name, "mob", store.IconMobs(), m.store.IconMob(name),
-		func(v string) sup.Request { return sup.Request{Op: "icon", World: name, Key: v} })
-}
-
-func (m *model) iconEggOnly(name string) {
-	m.pick("Icon for "+name, []item{m.iconChoice(name, "Random egg", sup.Request{Op: "icon", World: name, Value: store.EggIcon})})
+// icon offers the two kinds of picture: an egg, or a block with a mob on it.
+// The second needs the pictures from a Minecraft installed here.
+func (m *model) icon(name, version string) {
+	egg := m.iconChoice(name, "Random egg", sup.Request{Op: "icon", World: name, Value: store.EggIcon})
+	items := []item{egg}
+	note := "A running world shows a new icon after a restart."
+	if len(store.InstalledGames(version)) == 0 {
+		note = "Mob and block needs Minecraft installed on this computer. " + note
+	} else {
+		items = append(items, item{label: "Mob and block", run: func(m *model) tea.Cmd { m.iconMobBlock(name, version); return nil }})
+	}
+	m.pick("Icon for "+name, items)
+	if m.store.HasEggIcon(name) {
+		m.list.items[0].detail = "current"
+	} else if m.store.IconBlock(name) != "" && len(items) > 1 {
+		m.list.items[1].detail, m.list.selected = "current", 1
+	}
 	m.list.back = func(m *model) { m.settings(name) }
-	m.list.note = "Blocks and mobs need Minecraft installed on this computer. A running world shows a new icon after a restart."
+	m.list.note = note
+}
+
+func (m *model) iconMobBlock(name, version string) {
+	back := func(m *model) { m.iconMobBlock(name, version) }
+	part := func(v string) string {
+		if v == "" {
+			return "random"
+		}
+		return plain(v)
+	}
+	block, mob := m.store.IconBlock(name), m.store.IconMob(name)
+	m.pick("Mob and block for "+name, []item{
+		m.iconChoice(name, "Random", sup.Request{Op: "icon", World: name}),
+		{label: "Block", detail: part(block), run: func(m *model) tea.Cmd {
+			m.iconPick(name, "Icon block for "+name, "block", store.IconBlocks(), block, back,
+				func(v string) sup.Request { return sup.Request{Op: "icon", World: name, Value: v} })
+			return nil
+		}},
+		{label: "Mob", detail: part(mob), run: func(m *model) tea.Cmd {
+			m.iconPick(name, "Icon mob for "+name, "mob", store.IconMobs(), mob, back,
+				func(v string) sup.Request { return sup.Request{Op: "icon", World: name, Key: v} })
+			return nil
+		}},
+	})
+	m.list.back = func(m *model) { m.icon(name, version) }
+	m.list.note = "A running world shows a new icon after a restart."
 }
 
 // iconChoice is a line that asks for a new picture and goes back to settings.
@@ -164,18 +184,11 @@ func (m *model) iconChoice(name, label string, r sup.Request) item {
 
 // iconPick lists what one half of a world's picture can be. Choosing one keeps
 // the other half.
-func (m *model) iconPick(name, title, kind string, values []string, current string, request func(string) sup.Request) {
-	choose := func(label string, r sup.Request) item { return m.iconChoice(name, label, r) }
-	items := []item{
-		choose("Random block and mob", sup.Request{Op: "icon", World: name}),
-		choose("Random egg", sup.Request{Op: "icon", World: name, Value: store.EggIcon}),
-	}
+func (m *model) iconPick(name, title, kind string, values []string, current string, back func(*model), request func(string) sup.Request) {
+	var items []item
 	at := 0
-	if m.store.HasEggIcon(name) {
-		at, items[1].detail = 1, "current"
-	}
 	for _, v := range values {
-		it := choose(plain(v), request(v))
+		it := m.iconChoice(name, plain(v), request(v))
 		if v == current {
 			at, it.detail = len(items), "current"
 		}
@@ -183,7 +196,7 @@ func (m *model) iconPick(name, title, kind string, values []string, current stri
 	}
 	m.pick(title, items)
 	m.list.selected = at
-	m.list.back = func(m *model) { m.settings(name) }
+	m.list.back = back
 	m.list.note = "Choosing a " + kind + " keeps the rest of the icon. A running world shows it after a restart."
 }
 

@@ -26,10 +26,10 @@ func TestIconChoices(t *testing.T) {
 	}
 
 	m.settings("Mon")
-	if got := labels(); !strings.Contains(got, "|Icon|") || strings.Contains(got, "Icon block") {
-		t.Errorf("settings without Minecraft: %s", got)
+	if got := labels(); !strings.Contains(got, "|Icon|") {
+		t.Errorf("settings: %s", got)
 	}
-	m.iconEggOnly("Mon")
+	m.icon("Mon", "1.21.1")
 	if got := labels(); got != "Random egg" {
 		t.Errorf("choices without Minecraft: %s", got)
 	}
@@ -44,12 +44,12 @@ func TestIconChoices(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m.settings("Mon")
-	if got := labels(); !strings.Contains(got, "|Icon block|Icon mob|") {
-		t.Errorf("settings with Minecraft: %s", got)
-	}
-	m.iconBlocks("Mon")
-	if got := labels(); !strings.HasPrefix(got, "Random block and mob|Random egg|") {
+	m.icon("Mon", "1.21.1")
+	if got := labels(); got != "Random egg|Mob and block" {
 		t.Errorf("choices with Minecraft: %s", got)
+	}
+	m.iconMobBlock("Mon", "1.21.1")
+	if got := labels(); got != "Random|Block|Mob" {
+		t.Errorf("mob and block: %s", got)
 	}
 }
