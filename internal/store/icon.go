@@ -95,6 +95,24 @@ func InstalledGames(version string) []string {
 	return out
 }
 
+// IconImage is a world's picture, or nil if there's none that Minecraft would
+// show.
+func (s Store) IconImage(name string) image.Image {
+	data, err := os.ReadFile(s.iconFile(name))
+	if err != nil {
+		return nil
+	}
+	size, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || size.Width != iconSize || size.Height != iconSize {
+		return nil
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil
+	}
+	return img
+}
+
 // IconBlocks lists the blocks that a world's icon can be.
 func IconBlocks() []string { return slices.Clone(iconBlocks) }
 

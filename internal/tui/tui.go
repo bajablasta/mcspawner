@@ -78,6 +78,7 @@ type model struct {
 	busy     bool
 	width    int
 	height   int
+	art      map[string][]string // each world's picture, by name
 }
 
 type (
@@ -247,6 +248,7 @@ func (m *model) loadWorlds(selectName string) {
 		}
 	}
 	m.selected = max(0, min(m.selected, len(worlds)-1))
+	m.loadArt()
 }
 
 // send returns the request's id, or 0 if it couldn't be sent.
