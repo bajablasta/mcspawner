@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"slices"
 )
 
 // EggIcon stands for the block in an egg icon's label, and asks for an egg
@@ -23,7 +24,7 @@ func (s Store) SetEggIcon(name string) error {
 	return s.writeIcon(name, mark(data, EggIcon, ""))
 }
 
-// Egg draws a spotted egg in random colours.
+// Egg draws an egg with random colours and spots.
 func Egg() image.Image {
 	return drawEgg(rand.Float64()*360, rand.Float64(), rand.Float64())
 }
@@ -34,8 +35,9 @@ func (s Store) HasEggIcon(name string) bool {
 	return bytes.Contains(data, []byte("tEXt"+iconMark+EggIcon+"\x00"))
 }
 
-// drawEgg draws a 16 pixel egg. The shell has the given hue, and the other two
-// numbers, from 0 to 1, choose how far the spots and background are from it.
+// drawEgg draws a 16 pixel egg with spots in random places. The shell has the
+// given hue, and the other two numbers, from 0 to 1, choose how far the spots
+// and background are from it.
 func drawEgg(hue, spotTurn, backTurn float64) image.Image {
 	shell, shade := hsl(hue, .65, .78), hsl(hue, .5, .66)
 	spots := hsl(hue+90+180*spotTurn, .6, .45)
@@ -43,11 +45,9 @@ func drawEgg(hue, spotTurn, backTurn float64) image.Image {
 	const size = 16
 	egg := image.NewNRGBA(image.Rect(0, 0, size, size))
 	for y := range size {
-		t := float64(y-8) / 6.6
 		for x := range size {
 			c := back
-			// Wider towards the bottom.
-			if math.Abs(t) <= 1 && math.Abs(float64(x)-7.5) <= 5.4*math.Sqrt(1-t*t)*(1+.16*t) {
+			if inEgg(x, y) {
 				if c = shell; x > 9 {
 					c = shade
 				}
@@ -55,13 +55,45 @@ func drawEgg(hue, spotTurn, backTurn float64) image.Image {
 			egg.SetNRGBA(x, y, c)
 		}
 	}
-	for _, p := range []image.Point{{6, 4}, {9, 6}, {5, 8}, {8, 10}, {10, 11}} {
-		for _, d := range []image.Point{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
+	for _, p := range eggSpots() {
+		for _, d := range spotPixels {
 			egg.SetNRGBA(p.X+d.X, p.Y+d.Y, spots)
 		}
 	}
 	icon, _ := enlarge(egg) // it can't fail for a square
 	return icon
+}
+
+// inEgg reports whether a pixel is part of the egg, which is wider towards the
+// bottom.
+func inEgg(x, y int) bool {
+	t := float64(y-8) / 6.6
+	return math.Abs(t) <= 1 && math.Abs(float64(x)-7.5) <= 5.4*math.Sqrt(1-t*t)*(1+.16*t)
+}
+
+// spotPixels are the pixels of a spot, from its top left one.
+var spotPixels = []image.Point{{0, 0}, {1, 0}, {0, 1}, {1, 1}}
+
+// eggSpots chooses up to five places for spots, wholly on the egg and with a
+// gap between them.
+func eggSpots() []image.Point {
+	var places []image.Point
+	for y := range 15 {
+		for x := range 15 {
+			if !slices.ContainsFunc(spotPixels, func(d image.Point) bool { return !inEgg(x+d.X, y+d.Y) }) {
+				places = append(places, image.Pt(x, y))
+			}
+		}
+	}
+	rand.Shuffle(len(places), func(i, j int) { places[i], places[j] = places[j], places[i] })
+	var spots []image.Point
+	for _, p := range places {
+		near := func(q image.Point) bool { return max(p.X-q.X, q.X-p.X) < 3 && max(p.Y-q.Y, q.Y-p.Y) < 3 }
+		if len(spots) < 5 && !slices.ContainsFunc(spots, near) {
+			spots = append(spots, p)
+		}
+	}
+	return spots
 }
 
 // hsl makes a colour from a hue in degrees, a saturation and a lightness.

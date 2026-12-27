@@ -1,6 +1,9 @@
 package store
 
-import "testing"
+import (
+	"image"
+	"testing"
+)
 
 func TestEggIcon(t *testing.T) {
 	s := Store{Root: t.TempDir()}
@@ -16,5 +19,21 @@ func TestEggIcon(t *testing.T) {
 	}
 	if img.At(0, 0) == img.At(32, 20) {
 		t.Fatal("no egg on the background")
+	}
+}
+
+func TestEggSpots(t *testing.T) {
+	seen := map[image.Point]bool{}
+	for range 100 {
+		spots := eggSpots()
+		if len(spots) < 3 || len(spots) > 5 {
+			t.Fatal("spots:", spots)
+		}
+		for _, p := range spots {
+			seen[p] = true
+		}
+	}
+	if len(seen) < 20 {
+		t.Error("spots hardly move:", len(seen))
 	}
 }
