@@ -54,9 +54,7 @@ var mobFaces = []mobFace{
 	{"villager", []facePart{part("villager/villager", 8, 8, 8, 10, 0, 0), part("villager/villager", 26, 2, 2, 4, 3, 7)}},
 }
 
-var outline = image.NewUniform(color.NRGBA{20, 20, 20, 255})
-
-// drawFace puts a mob's face, outlined, in the middle of an icon. It reports
+// drawFace puts a mob's face in the middle of an icon. It reports
 // false and draws nothing if the game file doesn't have the mob.
 func drawFace(icon draw.Image, z *zip.ReadCloser, face mobFace) bool {
 	textures := make([]image.Image, len(face.parts))
@@ -81,9 +79,6 @@ func drawFace(icon draw.Image, z *zip.ReadCloser, face mobFace) bool {
 	area := func(p facePart) image.Rectangle {
 		at := corner.Add(image.Pt(p.x, p.y).Mul(facePixel))
 		return image.Rectangle{at, at.Add(p.from.Size().Mul(facePixel))}
-	}
-	for _, p := range face.parts {
-		draw.Draw(icon, area(p).Inset(-facePixel), outline, image.Point{}, draw.Src)
 	}
 	for i, p := range face.parts {
 		r := area(p)
