@@ -57,27 +57,36 @@ func (m *model) loadArt() {
 	}
 }
 
-// withArt puts the selected world's picture beside the home screen if there's
-// room, or else above the keys. A window too small for either goes without.
+// withArt puts the selected world's picture under its status, with their right
+// edges in line. Where that would cover text, the text moves down instead, and a
+// window too small for that goes without.
 func (m *model) withArt(body, keys string) string {
 	var art []string
 	if len(m.worlds) > 0 {
 		art = m.art[m.worlds[m.selected].Name]
 	}
+	left := m.inner() - artSize // where the picture starts
+	if art == nil || left < 0 {
+		return body + keys
+	}
+	const top = 2 // below the name and the line of detail
 	lines := strings.Split(body, "\n")
-	left := m.inner() + 2
-	switch {
-	case art == nil:
-	case m.width-2 >= left+artSize:
-		for len(lines) < len(art) {
-			lines = append(lines, "")
+	last := len(lines) - 1 // the empty line that the keys go on
+	covers := slices.ContainsFunc(lines[top:min(last, top+len(art))], func(l string) bool {
+		return lipgloss.Width(l) > left-2
+	})
+	if covers {
+		if m.height < len(lines)+len(art)+lipgloss.Height(keys) {
+			return body + keys
 		}
-		for i, row := range art {
-			lines[i] += strings.Repeat(" ", max(2, left-lipgloss.Width(lines[i]))) + row
-		}
-		return strings.Join(lines, "\n") + keys
-	case m.width-2 >= artSize && m.height >= len(lines)+len(art)+lipgloss.Height(keys):
-		lines = slices.Insert(lines, len(lines)-1, append(slices.Clone(art), "")...)
+		lines = slices.Insert(lines, top, make([]string, len(art)+1)...)
+	}
+	for len(lines) < top+len(art)+2 {
+		lines = append(lines, "")
+	}
+	for i, row := range art {
+		l := lines[top+i]
+		lines[top+i] = l + strings.Repeat(" ", left-lipgloss.Width(l)) + row
 	}
 	return strings.Join(lines, "\n") + keys
 }

@@ -3,6 +3,7 @@ package tui
 import (
 	"image"
 	"image/color"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,7 +31,15 @@ func TestArt(t *testing.T) {
 		if got, want := strings.Contains(view, "▀"), size.Height > 12; got != want {
 			t.Errorf("%v: picture shown: %v", size, got)
 		}
-		for _, l := range strings.Split(view, "\n") {
+		lines := strings.Split(view, "\n")
+		if size.Height > 12 {
+			// Under the status, and ending in the same column.
+			first := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "▀") })
+			if first != 2 || lipgloss.Width(lines[first]) != lipgloss.Width(lines[0]) {
+				t.Errorf("%v: picture at line %d:\n%s", size, first, view)
+			}
+		}
+		for _, l := range lines {
 			if lipgloss.Width(l) > size.Width {
 				t.Errorf("%v: too wide: %q", size, l)
 			}
