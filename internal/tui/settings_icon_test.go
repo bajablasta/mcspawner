@@ -30,7 +30,7 @@ func TestIconChoices(t *testing.T) {
 		t.Errorf("settings: %s", got)
 	}
 	m.icon("Mon", "1.21.1")
-	if got := labels(); got != "Random egg" {
+	if got := labels(); got != "Random egg|Custom picture" {
 		t.Errorf("choices without Minecraft: %s", got)
 	}
 
@@ -45,11 +45,23 @@ func TestIconChoices(t *testing.T) {
 		}
 	}
 	m.icon("Mon", "1.21.1")
-	if got := labels(); got != "Random egg|Mob and block" {
+	if got := labels(); got != "Random egg|Mob and block|Custom picture" {
 		t.Errorf("choices with Minecraft: %s", got)
 	}
 	m.iconMobBlock("Mon", "1.21.1")
 	if got := labels(); got != "Random|Block|Mob" {
 		t.Errorf("mob and block: %s", got)
+	}
+}
+
+func TestPicturePath(t *testing.T) {
+	want := filepath.Join(t.TempDir(), "my picture.png")
+	for _, typed := range []string{want, " \"" + want + "\" ", "'" + want + "'"} {
+		if got := picturePath(typed); got != want {
+			t.Errorf("%q: %q", typed, got)
+		}
+	}
+	if picturePath("  ") != "" || !filepath.IsAbs(picturePath("a.png")) || !filepath.IsAbs(picturePath("~/a.png")) {
+		t.Error("empty or relative paths")
 	}
 }

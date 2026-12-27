@@ -126,8 +126,8 @@ func (m *model) iconDetail(name string) string {
 	return "none yet"
 }
 
-// icon offers the two kinds of picture: an egg, or a block with a mob on it.
-// The second needs the pictures from a Minecraft installed here.
+// icon offers the kinds of picture: an egg, a block with a mob on it, or one of
+// the user's own. The second needs the pictures from a Minecraft installed here.
 func (m *model) icon(name, version string) {
 	egg := m.iconChoice(name, "Random egg", sup.Request{Op: "icon", World: name, Value: store.EggIcon})
 	items := []item{egg}
@@ -137,14 +137,62 @@ func (m *model) icon(name, version string) {
 	} else {
 		items = append(items, item{label: "Mob and block", run: func(m *model) tea.Cmd { m.iconMobBlock(name, version); return nil }})
 	}
+	items = append(items, item{label: "Custom picture", run: func(m *model) tea.Cmd { m.iconFile(name, version); return nil }})
+	current := -1
+	switch {
+	case m.store.HasEggIcon(name):
+		current = 0
+	case m.store.IconBlock(name) != "":
+		if len(items) > 2 {
+			current = 1
+		}
+	case m.store.HasIcon(name):
+		current = len(items) - 1
+	}
 	m.pick("Icon for "+name, items)
-	if m.store.HasEggIcon(name) {
-		m.list.items[0].detail = "current"
-	} else if m.store.IconBlock(name) != "" && len(items) > 1 {
-		m.list.items[1].detail, m.list.selected = "current", 1
+	if current >= 0 {
+		m.list.items[current].detail, m.list.selected = "current", current
 	}
 	m.list.back = func(m *model) { m.settings(name) }
 	m.list.note = note
+}
+
+// iconFile asks which picture file to use.
+func (m *model) iconFile(name, version string) {
+	m.ask("Picture for "+name, "Paste the file's full path, or drag the file into this window. PNG, JPEG or GIF; the middle square is used.", "", func(m *model, typed string) tea.Cmd {
+		path := picturePath(typed)
+		if path == "" {
+			m.icon(name, version)
+			return nil
+		}
+		m.settings(name)
+		m.send(sup.Request{Op: "icon-file", World: name, Value: path})
+		return nil
+	})
+	m.question.back = func(m *model) { m.icon(name, version) }
+}
+
+// picturePath turns what was typed, pasted or dropped into a full path. The
+// supervisor runs somewhere else, so a relative one would mean another file.
+func picturePath(typed string) string {
+	p := strings.TrimSpace(typed)
+	if len(p) > 1 && (p[0] == '"' || p[0] == '\'') && p[len(p)-1] == p[0] {
+		p = p[1 : len(p)-1]
+	} else if filepath.Separator == '/' {
+		p = strings.ReplaceAll(p, `\ `, " ") // as a dropped file is written
+	}
+	if p == "" {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(p, "~"); ok && (rest == "" || rest[0] == '/' || rest[0] == filepath.Separator) {
+		if home, err := os.UserHomeDir(); err == nil {
+			p = filepath.Join(home, rest)
+		}
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	return p
 }
 
 func (m *model) iconMobBlock(name, version string) {

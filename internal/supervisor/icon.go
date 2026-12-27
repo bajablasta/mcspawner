@@ -24,8 +24,9 @@ func (sv *supervisor) drawIcon(w store.World, block, mob string) (string, error)
 	return "egg", sv.store.SetEggIcon(w.Name)
 }
 
-// newIcon replaces a world's icon, whatever it had before.
-func (sv *supervisor) newIcon(name, block, mob string) (string, error) {
+// newIcon replaces a world's icon, whatever it had before, with the one that
+// draw makes.
+func (sv *supervisor) newIcon(name string, draw func(store.World) (string, error)) (string, error) {
 	sv.mu.Lock()
 	w, err := sv.store.World(name)
 	if err != nil {
@@ -40,7 +41,7 @@ func (sv *supervisor) newIcon(name, block, mob string) (string, error) {
 		return "", err
 	}
 	defer s.end()
-	made, err := sv.drawIcon(w, block, mob)
+	made, err := draw(w)
 	if err != nil {
 		return "", err
 	}
