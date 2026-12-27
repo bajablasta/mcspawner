@@ -47,8 +47,8 @@ With no command, opens the interface.
   create --pack <modpack> <name> [modpack version]
                            add a new world with a modpack in it
   remove-mod <world> <mod> remove a mod or modpack
-  icon <world>             give a world another random block as its picture in
-                           the multiplayer menu
+  icon <world>             give a world another random block and mob face as its
+                           picture in the multiplayer menu
   saves                    list singleplayer worlds
   import <save> [version] [name]
                            copy a singleplayer world

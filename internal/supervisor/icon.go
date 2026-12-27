@@ -69,7 +69,7 @@ func (sv *supervisor) newIcon(name, want string) (string, error) {
 	sv.mu.Lock()
 	sv.broadcast(Event{Reload: true}) // the settings screen names the block
 	sv.mu.Unlock()
-	msg := fmt.Sprintf("%s now has the %s icon", w.Name, block)
+	msg := fmt.Sprintf("%s's icon is now %s", w.Name, block)
 	if live {
 		msg += ". Restart it to show it"
 	}

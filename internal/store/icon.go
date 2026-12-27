@@ -51,11 +51,27 @@ func (s Store) IconBlock(name string) string {
 	return ""
 }
 
+// IconMob says whose face is on a world's icon, or "" for none.
+func (s Store) IconMob(name string) string {
+	data, _ := os.ReadFile(s.iconFile(name))
+	_, after, found := bytes.Cut(data, []byte("tEXt"+iconMark))
+	if !found {
+		return ""
+	}
+	_, after, _ = bytes.Cut(after, []byte{0}) // the block
+	for _, f := range mobFaces {
+		if bytes.HasPrefix(after, []byte(f.name+"\x00")) {
+			return f.name
+		}
+	}
+	return ""
+}
+
 // mark adds the block's name to a PNG, as a text chunk after its header. The
 // name ends with a zero so that it can't be read as the start of another.
-func mark(icon []byte, block string) []byte {
+func mark(icon []byte, block, mob string) []byte {
 	const header = 8 + 25 // the signature and the IHDR chunk
-	chunk := []byte("tEXt" + iconMark + block + "\x00")
+	chunk := []byte("tEXt" + iconMark + block + "\x00" + mob + "\x00")
 	out := slices.Clone(icon[:header])
 	out = binary.BigEndian.AppendUint32(out, uint32(len(chunk)-4))
 	out = append(out, chunk...)
@@ -116,12 +132,13 @@ func (s Store) IconImage(name string) image.Image {
 // IconBlocks lists the blocks that a world's icon can be.
 func IconBlocks() []string { return slices.Clone(iconBlocks) }
 
-// SetBlockIcon gives a world the texture of a random block from a game file as
-// its icon, and returns which block. With a block it uses that one, and without,
-// it picks a different one from before.
+// SetBlockIcon gives a world an icon made from a game file, a block with a mob's
+// face on it, and says which. Without a block, both are random and different
+// from before. With one, it uses that block and keeps the face.
 func (s Store) SetBlockIcon(name, jar, block string) (string, error) {
-	blocks := iconBlocks
+	blocks, mob := iconBlocks, ""
 	if block != "" {
+		mob = s.IconMob(name)
 		if !slices.Contains(iconBlocks, block) {
 			return "", fmt.Errorf("there's no block called %q to use as an icon", block)
 		}
@@ -147,25 +164,34 @@ func (s Store) SetBlockIcon(name, jar, block string) (string, error) {
 		if err != nil {
 			continue
 		}
-		if icon = mark(icon, blocks[i]); block == "" && bytes.Equal(icon, old) {
+		face := addFace(icon, z, mob)
+		data, err := encode(icon)
+		if err != nil {
+			return "", err
+		}
+		if data = mark(data, blocks[i], face); block == "" && bytes.Equal(data, old) {
 			continue
 		}
 		tmp := s.iconFile(name) + ".part"
-		if err := os.WriteFile(tmp, icon, 0o644); err != nil {
+		if err := os.WriteFile(tmp, data, 0o644); err != nil {
 			return "", err
 		}
 		defer os.Remove(tmp)
 		if err := Rename(tmp, s.iconFile(name)); err != nil {
 			return "", err
 		}
-		return strings.ReplaceAll(blocks[i], "_", " "), nil
+		made := blocks[i]
+		if face != "" {
+			made = face + " on " + made
+		}
+		return strings.ReplaceAll(made, "_", " "), nil
 	}
 	return "", ErrNoTextures
 }
 
 // enlarge scales a texture up to an icon, keeping its pixels sharp. Animated
 // textures are a column of frames, of which the first is used.
-func enlarge(texture image.Image) ([]byte, error) {
+func enlarge(texture image.Image) (*image.NRGBA, error) {
 	b := texture.Bounds()
 	size := b.Dx()
 	if size <= 0 || b.Dy() < size {
@@ -178,7 +204,11 @@ func enlarge(texture image.Image) ([]byte, error) {
 			icon.Set(x, y, color.NRGBAModel.Convert(c))
 		}
 	}
+	return icon, nil
+}
+
+func encode(img image.Image) ([]byte, error) {
 	var out bytes.Buffer
-	err := png.Encode(&out, icon)
+	err := png.Encode(&out, img)
 	return out.Bytes(), err
 }

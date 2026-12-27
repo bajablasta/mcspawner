@@ -112,7 +112,9 @@ func (m *model) settings(name string) {
 
 // iconName says what a world's picture is at the moment.
 func (m *model) iconName(name string) string {
-	switch b := m.store.IconBlock(name); {
+	switch b, mob := m.store.IconBlock(name), m.store.IconMob(name); {
+	case b != "" && mob != "":
+		return plain(mob) + " on " + plain(b)
 	case b != "":
 		return plain(b)
 	case m.store.HasIcon(name):
@@ -130,7 +132,7 @@ func (m *model) icons(name string) {
 			return nil
 		}}
 	}
-	items := []item{choose("Random block", "")}
+	items := []item{choose("Random block and face", "")}
 	current, at := m.store.IconBlock(name), 0
 	for _, b := range store.IconBlocks() {
 		it := choose(plain(b), b)
@@ -142,7 +144,7 @@ func (m *model) icons(name string) {
 	m.pick("Icon for "+name, items)
 	m.list.selected = at
 	m.list.back = func(m *model) { m.settings(name) }
-	m.list.note = "This replaces the current picture. A running world shows it after a restart."
+	m.list.note = "Choosing a block keeps the face. This replaces the current picture. A running world shows it after a restart."
 }
 
 // deleteWorld wants the name typed out, so that it can't happen by accident.

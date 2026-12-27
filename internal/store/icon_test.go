@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -30,7 +31,11 @@ func gameFile(t *testing.T, blocks ...string) string {
 				img.Set(x, y, color.NRGBA{255, 0, 0, 255})
 			}
 		}
-		w, err := z.Create("assets/minecraft/textures/block/" + b + ".png")
+		file := "block/" + b
+		if strings.HasPrefix(b, "entity/") {
+			file = b
+		}
+		w, err := z.Create("assets/minecraft/textures/" + file + ".png")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,6 +79,18 @@ func TestBlockIcon(t *testing.T) {
 	}
 	if got := s.IconBlock("A"); got != "tnt_side" {
 		t.Fatal(got)
+	}
+	// A face goes in the middle, and choosing another block keeps it.
+	mobs := gameFile(t, "tnt_side", "sponge", "entity/creeper/creeper", "entity/zombie/zombie")
+	made, err := s.SetBlockIcon("A", mobs, "")
+	mob := s.IconMob("A")
+	if err != nil || mob == "" || !strings.HasPrefix(made, mob+" on ") {
+		t.Fatal(made, mob, err)
+	}
+	for _, block := range []string{"tnt_side", "sponge"} {
+		if _, err := s.SetBlockIcon("A", mobs, block); err != nil || s.IconMob("A") != mob || s.IconBlock("A") != block {
+			t.Fatal(s.IconMob("A"), s.IconBlock("A"), err)
+		}
 	}
 	// A chosen block is used even if it's the one already there.
 	jar := gameFile(t, "tnt_side", "sponge")
