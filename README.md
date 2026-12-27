@@ -39,7 +39,7 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
   start again when you sign in. Stopped ones stay stopped. `autostart off` turns this off.
 - **Versions:** Minecraft 1.7.10 and newer, snapshots included.
 - **Icons:** a world gets a random block as its picture in the multiplayer menu.
-  `mcspawner icon <world>` picks another. To use your own, save a 64×64 picture as
+  `mcspawner icon <world>` picks another, and Icon in a world's settings lets you choose. To use your own, save a 64×64 picture as
   `server-icon.png` in the world's folder.
 - **Whitelist:** new worlds only let you in until you add others.
 - **Importing** copies a singleplayer world and never changes the original.

@@ -47,7 +47,7 @@ func TestBlockIcon(t *testing.T) {
 	if s.HasIcon("A") {
 		t.Fatal("new world has an icon")
 	}
-	got, err := s.SetBlockIcon("A", gameFile(t, "tnt_side"))
+	got, err := s.SetBlockIcon("A", gameFile(t, "tnt_side"), "")
 	if err != nil || got != "tnt side" || !s.HasIcon("A") {
 		t.Fatal(got, err)
 	}
@@ -55,8 +55,8 @@ func TestBlockIcon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
 	img, err := png.Decode(f)
+	f.Close() // Windows can't replace an open file
 	if err != nil || img.Bounds().Dx() != 64 || img.Bounds().Dy() != 64 {
 		t.Fatal(err)
 	}
@@ -66,7 +66,17 @@ func TestBlockIcon(t *testing.T) {
 	if _, _, _, a := img.At(32, 0).RGBA(); a != 0 {
 		t.Fatal("right half isn't clear")
 	}
-	if _, err := s.SetBlockIcon("A", gameFile(t, "unknown")); !errors.Is(err, ErrNoTextures) {
+	if _, err := s.SetBlockIcon("A", gameFile(t, "unknown"), ""); !errors.Is(err, ErrNoTextures) {
 		t.Fatal(err)
+	}
+	// A chosen block is used even if it's the one already there.
+	jar := gameFile(t, "tnt_side", "sponge")
+	for range 2 {
+		if got, err := s.SetBlockIcon("A", jar, "sponge"); err != nil || got != "sponge" {
+			t.Fatal(got, err)
+		}
+	}
+	if _, err := s.SetBlockIcon("A", jar, "../x"); err == nil {
+		t.Fatal("accepted an unknown block")
 	}
 }

@@ -16,7 +16,7 @@ var errAlreadyServing = errors.New("a supervisor is already running")
 
 // Protocol changes whenever clients and supervisors of different builds would
 // misunderstand each other.
-const Protocol = 13
+const Protocol = 14
 
 // several is the first protocol where more than one world could run.
 const several = 7
@@ -87,7 +87,7 @@ type Request struct {
 	Version string `json:"version,omitempty"` // Minecraft version for a new world, import or update, or a mod's or modpack's
 	Target  string `json:"target,omitempty"`  // singleplayer name for an export
 	Key     string `json:"key,omitempty"`
-	Value   string `json:"value,omitempty"` // of a setting, or which player, mod or modpack
+	Value   string `json:"value,omitempty"` // of a setting, or which player, mod, modpack or icon block
 	Text    string `json:"text,omitempty"`
 	// For a new world:
 	MemoryMB int               `json:"memoryMB,omitempty"`

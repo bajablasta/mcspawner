@@ -4,12 +4,14 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -60,17 +62,28 @@ func InstalledGames(version string) []string {
 	return out
 }
 
+// IconBlocks lists the blocks that a world's icon can be.
+func IconBlocks() []string { return slices.Clone(iconBlocks) }
+
 // SetBlockIcon gives a world the texture of a random block from a game file as
-// its icon, and returns which block. It picks a different one from before.
-func (s Store) SetBlockIcon(name, jar string) (string, error) {
+// its icon, and returns which block. With a block it uses that one, and without,
+// it picks a different one from before.
+func (s Store) SetBlockIcon(name, jar, block string) (string, error) {
+	blocks := iconBlocks
+	if block != "" {
+		if !slices.Contains(iconBlocks, block) {
+			return "", fmt.Errorf("there's no block called %q to use as an icon", block)
+		}
+		blocks = []string{block}
+	}
 	z, err := zip.OpenReader(jar)
 	if err != nil {
 		return "", err
 	}
 	defer z.Close()
 	old, _ := os.ReadFile(s.iconFile(name))
-	for _, i := range rand.Perm(len(iconBlocks)) {
-		f, err := z.Open("assets/minecraft/textures/block/" + iconBlocks[i] + ".png")
+	for _, i := range rand.Perm(len(blocks)) {
+		f, err := z.Open("assets/minecraft/textures/block/" + blocks[i] + ".png")
 		if err != nil {
 			continue
 		}
@@ -80,7 +93,7 @@ func (s Store) SetBlockIcon(name, jar string) (string, error) {
 			continue
 		}
 		icon, err := enlarge(texture)
-		if err != nil || bytes.Equal(icon, old) {
+		if err != nil || block == "" && bytes.Equal(icon, old) {
 			continue
 		}
 		tmp := s.iconFile(name) + ".part"
@@ -91,7 +104,7 @@ func (s Store) SetBlockIcon(name, jar string) (string, error) {
 		if err := Rename(tmp, s.iconFile(name)); err != nil {
 			return "", err
 		}
-		return strings.ReplaceAll(iconBlocks[i], "_", " "), nil
+		return strings.ReplaceAll(blocks[i], "_", " "), nil
 	}
 	return "", ErrNoTextures
 }

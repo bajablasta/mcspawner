@@ -44,7 +44,7 @@ func (sv *supervisor) job(r Request) (string, error) {
 	case "undelete":
 		return sv.undelete(r.File, r.World)
 	case "icon":
-		return sv.reroll(r.World)
+		return sv.newIcon(r.World, r.Value)
 	case "allow", "disallow":
 		return sv.allow(r.World, r.Value, r.Op == "allow")
 	case "export":
