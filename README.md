@@ -4,7 +4,7 @@ A small terminal app for running Minecraft Java worlds as servers on your own
 computer, so you and your friends can join from anywhere.
 
 <p align="center">
-  <img src="docs/images/home.svg" width="640" alt="mcspawner's main screen. Two of four worlds are running. The selected one, Cozy Valley, has 2 players, with the addresses to join it and the available keys.">
+  <img src="docs/images/home.svg" width="640" alt="mcspawner's main screen. Two of four worlds are running. The selected one, Cozy Valley, has 2 players, with its icon, the addresses to join it and the available keys.">
 </p>
 
 - Create worlds, or import and export singleplayer ones
