@@ -28,6 +28,7 @@ func isJob(op string) bool {
 // job runs a slow file operation. Each world has at most one at a time, and it
 // carries on even if the client that asked for it goes away.
 func (sv *supervisor) job(r Request) (string, error) {
+	sv.giveWay(r.World)
 	switch r.Op {
 	case "backup":
 		b, err := sv.backup(r.World)
@@ -74,10 +75,10 @@ func (sv *supervisor) job(r Request) (string, error) {
 // begin claims a world's task slot. The lock must be held.
 func (s *server) begin(task string) error {
 	if s.sv.closing {
-		return errors.New("the app is being updated; try again in a moment")
+		return notNow{errors.New("the app is being updated; try again in a moment")}
 	}
 	if s.state.Task != "" {
-		return errors.New("busy: " + s.state.Task)
+		return notNow{errors.New("busy: " + s.state.Task)}
 	}
 	s.state.Task = task
 	s.publish()
@@ -127,6 +128,11 @@ func (s *server) progress(task string) func(int) {
 // first saves everything and then holds off saving until the copy is done. The
 // check it passes on fails if the server went away in the meantime.
 func (sv *supervisor) whileQuiet(verb, name string, copy func(w store.World, progress func(int), check func() error) error) error {
+	return sv.whileQuietUntil(nil, verb, name, copy)
+}
+
+// whileQuietUntil gives up waiting for the server once cancel is closed.
+func (sv *supervisor) whileQuietUntil(cancel <-chan struct{}, verb, name string, copy func(w store.World, progress func(int), check func() error) error) error {
 	sv.mu.Lock()
 	w, err := sv.store.World(name)
 	if err != nil {
@@ -137,7 +143,7 @@ func (sv *supervisor) whileQuiet(verb, name string, copy func(w store.World, pro
 	live := s.live()
 	switch {
 	case live && s.state.Phase != Running:
-		err = fmt.Errorf("%s is %s; try again in a moment", w.Name, s.state.Phase)
+		err = notNow{fmt.Errorf("%s is %s; try again in a moment", w.Name, s.state.Phase)}
 	case live && s.stdin == nil:
 		err = fmt.Errorf("restart or stop %s first, so its files can be saved safely", w.Name)
 	default:
@@ -173,6 +179,8 @@ func (sv *supervisor) whileQuiet(verb, name string, copy func(w store.World, pro
 	}
 	select {
 	case <-saved:
+	case <-cancel:
+		return errGaveWay
 	case <-time.After(saveTimeout):
 		return errors.New("the server took too long to save, so nothing was copied")
 	}
@@ -180,7 +188,7 @@ func (sv *supervisor) whileQuiet(verb, name string, copy func(w store.World, pro
 		sv.mu.Lock()
 		defer sv.mu.Unlock()
 		if s.proc != proc {
-			return errors.New("the server stopped partway through, so the copy was discarded")
+			return notNow{errors.New("the server stopped partway through, so the copy was discarded")}
 		}
 		return nil
 	}
@@ -295,7 +303,17 @@ func (sv *supervisor) set(r Request) (string, error) {
 		return "", err
 	}
 	sv.broadcast(Event{Reload: true})
-	if s.live() {
+	if r.Key == store.BackupFolder {
+		if r.Value == "" {
+			return "Automatic backups are off", nil
+		}
+		// Soon, so that a folder that doesn't work is noticed.
+		delete(sv.retryAuto, strings.ToLower(w.Name))
+		delete(sv.lookedAuto, strings.ToLower(w.Name))
+		sv.nextAuto = time.Now()
+		return "Saved. The first backup is made in a moment, if the world has been played.", nil
+	}
+	if s.live() && !store.IsBackup(r.Key) {
 		s.state.NeedsRestart = true
 		s.publish()
 		return "Saved. Applies after a restart.", nil

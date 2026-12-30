@@ -11,8 +11,8 @@ set -euo pipefail
 app=$1
 version=${2:-}
 port=${SMOKE_PORT:-25597} other=$((${SMOKE_PORT:-25597} + 1))
-root=$(mktemp -d)
-if command -v cygpath >/dev/null; then root=$(cygpath -m "$root"); fi
+root=$(mktemp -d) cloud=$(mktemp -d)
+if command -v cygpath >/dev/null; then root=$(cygpath -m "$root") cloud=$(cygpath -m "$cloud"); fi
 export MCSPAWNER_ROOT=$root
 
 fail() { echo "FAILED: $*" >&2; cat "$root/supervisor.log" >&2 || true; exit 1; }
@@ -37,7 +37,7 @@ marker() { # marker <value the world should have saved>
       logged "marker has $1 [probe]" ;;
   esac
 }
-cleanup() { "$app" stop --all >/dev/null 2>&1 || true; sleep 1; rm -rf "$root" 2>/dev/null || true; }
+cleanup() { "$app" stop --all >/dev/null 2>&1 || true; sleep 1; rm -rf "$root" "$cloud" 2>/dev/null || true; }
 trap cleanup EXIT
 
 echo '{"eulaAccepted": true}' > "$root/config.json"
@@ -87,6 +87,18 @@ echo "-- the world was still saved"
 expect "running: Smoke" "$app" start Smoke
 marker 2
 expect "stopped" "$app" stop
+
+echo "-- an automatic backup to another folder"
+expect "Saved" "$app" set Smoke backup-folder "$cloud"
+for _ in $(seq 30); do
+  if ls "$cloud"/Smoke/*_auto.zip >/dev/null 2>&1; then break; fi
+  "$app" status >/dev/null # keeps the supervisor around
+  sleep 1
+done
+ls "$cloud"/Smoke/*_auto.zip >/dev/null || fail "no automatic backup"
+expect "_auto.zip" "$app" backups Smoke
+expect "Restored Smoke" "$app" restore Smoke "$("$app" backups Smoke | awk '/_auto/ {print $1; exit}')"
+expect "Automatic backups are off" "$app" set Smoke backup-folder ""
 
 echo "-- going back to the backup"
 expect "Restored Smoke" "$app" restore Smoke "$("$app" backups Smoke | awk '/_manual/ {print $1; exit}')"

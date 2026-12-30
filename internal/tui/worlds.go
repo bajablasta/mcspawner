@@ -19,6 +19,7 @@ type item struct {
 	label, detail string
 	run           func(m *model) tea.Cmd
 	heading       string // starts a new section above this row
+	id            string // finds the row again when the list changes
 	about         string // shown under the rows while this one is selected
 }
 
@@ -285,13 +286,32 @@ func (m *model) hasWorld(name string) bool {
 	return false
 }
 
-func (m *model) backups() {
+// backups lists what a world can go back to. The automatic ones are added once
+// they're found, since their folder may be on a drive that takes long to answer.
+func (m *model) backups() tea.Cmd {
 	name := m.worlds[m.selected].Name
 	list, err := m.store.Backups(name)
 	if err != nil {
 		m.say(err.Error(), true)
-		return
+		return nil
 	}
+	m.listBackups(name, list)
+	m.list.loading, m.list.note = true, "Looking for automatic backups..."
+	id, s := m.lookup, m.store
+	return func() tea.Msg {
+		autos, err := s.AutoBackups(name)
+		return lookupMsg{id: id, show: func(m *model) {
+			at := m.list.items[m.list.selected].id
+			m.listBackups(name, store.MergeBackups(list, autos))
+			m.list.selected = max(0, slices.IndexFunc(m.list.items, func(it item) bool { return it.id == at }))
+			if err != nil {
+				m.list.note = "Some automatic backups may be missing here: " + err.Error()
+			}
+		}}
+	}
+}
+
+func (m *model) listBackups(name string, list []store.Backup) {
 	items := []item{{label: "Back up now", run: func(m *model) tea.Cmd {
 		m.send(sup.Request{Op: "backup", World: name})
 		return nil
@@ -300,9 +320,9 @@ func (m *model) backups() {
 		when := shortTime(b.Time)
 		detail := sup.Size(b.Size)
 		if b.Kind != store.Manual {
-			detail += " · " + map[string]string{store.BeforeSwitch: "on switch", store.BeforeRestore: "pre-restore", store.BeforeUpdate: "pre-update", store.BeforeMods: "pre-mods", store.BeforeDelete: "on delete"}[b.Kind]
+			detail += " · " + map[string]string{store.BeforeSwitch: "on switch", store.BeforeRestore: "pre-restore", store.BeforeUpdate: "pre-update", store.BeforeMods: "pre-mods", store.BeforeDelete: "on delete", store.Auto: "automatic"}[b.Kind]
 		}
-		items = append(items, item{label: when, detail: strings.TrimSuffix(detail, " · "), run: func(m *model) tea.Cmd {
+		items = append(items, item{id: b.File, label: when, detail: strings.TrimSuffix(detail, " · "), run: func(m *model) tea.Cmd {
 			m.confirmRestore(name, b.File, when)
 			return nil
 		}})

@@ -281,6 +281,15 @@ func (m *model) consoleView() string {
 	return s + m.input.View() + "\n" + m.keys("enter", "send", "↑↓", "scroll", "esc", "back")
 }
 
+func (m *model) autoProblem(name string) string {
+	for _, w := range m.worlds {
+		if w.Name == name && w.BackupFolder != "" {
+			return w.AutoError
+		}
+	}
+	return ""
+}
+
 // noticeLine shows the latest problem, whichever side it came from. Work on
 // another world shows up when there's nothing to say about the selected one.
 func (m *model) noticeLine() string {
@@ -308,6 +317,8 @@ func (m *model) noticeLine() string {
 		return warn.Render(m.wrap("Still saving. If it's stuck, press ? to force stop."))
 	case st.NeedsRestart:
 		return warn.Render(m.wrap("Restart " + st.World + " to apply its new settings."))
+	case m.autoProblem(name) != "":
+		return warn.Render(m.wrap("The automatic backup failed: " + m.autoProblem(name)))
 	case other != "":
 		return warn.Render(m.wrap(other))
 	}

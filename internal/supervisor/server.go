@@ -40,6 +40,7 @@ type server struct {
 	resuming bool
 	// drawing is set while the task is picking an icon.
 	drawing bool
+	auto    *autoPack  // an automatic backup that's reading its files
 	icon    sync.Mutex // held while writing the icon, without the supervisor's lock
 }
 
