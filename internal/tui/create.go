@@ -116,7 +116,7 @@ func (m *model) newWorldForm() {
 			return nil
 		}},
 		seed,
-		f.choice("World type", "World type", "level-type", "minecraft:normal", "minecraft:normal", "minecraft:flat", "minecraft:large_biomes", "minecraft:amplified"),
+		f.choice("World type", "World type", "level-type", "minecraft:normal", plain, "minecraft:normal", "minecraft:flat", "minecraft:large_biomes", "minecraft:amplified"),
 	}...)
 	items = append(items, f.server()...)
 	items = append(items, item{label: "Create world", run: func(m *model) tea.Cmd { return m.create() }})

@@ -65,6 +65,9 @@ With no command, opens the interface.
   disallow <world> <player>
   settings <world>         list settings
   set <world> <key> <value>
+                           for automatic backups, set backup-folder to a folder
+                           (or "" for none), backup-hours to how often, and
+                           backup-keep to how many to keep
 `
 
 func main() {
@@ -150,7 +153,11 @@ func run(args []string) error {
 			return err
 		}
 		list, err := s.Backups(w.Name)
-		for _, b := range list {
+		autos, autoErr := s.AutoBackups(w.Name)
+		if autoErr != nil {
+			fmt.Fprintln(os.Stderr, "Some automatic backups may be missing here:", autoErr)
+		}
+		for _, b := range store.MergeBackups(list, autos) {
 			fmt.Printf("%s  %s\n", b.File, supervisor.Size(b.Size))
 		}
 		return err
@@ -203,6 +210,8 @@ func run(args []string) error {
 		}
 		list, err := s.Settings(w.Name)
 		fmt.Printf("%s=%d\n", store.Memory, w.MemoryMB)
+		fmt.Printf("%s=%s\n", store.BackupFolder, w.BackupFolder)
+		fmt.Printf("%s=%d\n%s=%d\n", store.BackupHours, w.BackupHours, store.BackupKeep, w.BackupKeep)
 		for _, p := range list {
 			if store.Secret(p.Key) && p.Value != "" {
 				p.Value = "(hidden)"

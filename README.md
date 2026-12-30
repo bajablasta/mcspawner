@@ -10,6 +10,7 @@ computer, so you and your friends can join from anywhere.
 - Create worlds, or import and export singleplayer ones
 - Run several worlds at once, each with a live console and an address that never changes
 - Back up while people are playing, and restore
+- Copy a backup to your cloud storage every few hours
 - Change settings, manage the whitelist, and update Minecraft versions safely
 - Search for Fabric mods and modpacks and play with them
 
@@ -50,8 +51,14 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 - **Updating** backs up the world first. Once Minecraft has opened a world in a newer
   version, that backup is the only way back.
 - **Backups** are zips, with the 10 newest kept per world. They're on the same drive as
-  your worlds, so copy important ones somewhere else too. Restoring also brings back
-  that backup's settings, whitelist and Minecraft version, but not an older port.
+  your worlds, so turn on automatic backups too. Restoring also brings back that backup's
+  settings, whitelist and Minecraft version, but not an older port or automatic backup folder.
+- **Automatic backups** go to a folder you choose for each world, under Automatic backup in its
+  settings. Pick one that Google Drive, Proton Drive or iCloud syncs, and that app uploads
+  them. It happens every 3 hours, if the world has changed, while mcspawner is open or any
+  world is running. Only the newest is kept, in a folder named after the world. You can
+  change how often and how many. They're listed with the other backups when you press `b`.
+  mcspawner can't tell whether the upload worked, so check on it now and then.
 - **Deleting** a world makes a final backup and keeps its others. Press `n` to bring it back.
   To remove it for good, delete its folder from `backups` too.
 - **A world marked "damaged"** has a broken settings file. Press `b` to restore a backup.

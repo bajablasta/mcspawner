@@ -25,10 +25,10 @@ type form struct {
 	open func(m *model) // shows the screen again
 }
 
-func (f form) choice(label, title, key, fallback string, values ...string) item {
+func (f form) choice(label, title, key, fallback string, show func(string) string, values ...string) item {
 	current := f.get(key, fallback)
-	return item{label: label, detail: plain(current), run: func(m *model) tea.Cmd {
-		m.choose(f, title, key, current, values, plain)
+	return item{label: label, detail: show(current), run: func(m *model) tea.Cmd {
+		m.choose(f, title, key, current, values, show)
 		return nil
 	}}
 }
@@ -42,11 +42,11 @@ func (f form) text(label, hint, key, fallback string) item {
 }
 
 func (f form) difficulty() item {
-	return f.choice("Difficulty", "Difficulty", "difficulty", "easy", "peaceful", "easy", "normal", "hard")
+	return f.choice("Difficulty", "Difficulty", "difficulty", "easy", plain, "peaceful", "easy", "normal", "hard")
 }
 
 func (f form) gameMode(label, title string) item {
-	return f.choice(label, title, "gamemode", "survival", "survival", "creative", "adventure", "spectator")
+	return f.choice(label, title, "gamemode", "survival", plain, "survival", "creative", "adventure", "spectator")
 }
 
 // server lists the options that a new and an existing world have in common.
@@ -102,12 +102,68 @@ func (m *model) settings(name string) {
 	port := f.text("Port", "Players have this in the address they saved, so only change it if you have to.", "server-port", fmt.Sprint(store.FirstPort))
 	items = append(items, port,
 		item{label: "Icon", detail: m.iconDetail(name), run: func(m *model) tea.Cmd { m.icon(name, w.Version); return nil }},
+		item{label: "Automatic backup", detail: m.autoDetail(w), run: func(m *model) tea.Cmd { m.autoBackup(name); return nil }},
 		item{label: "Minecraft version", detail: w.Version, run: func(m *model) tea.Cmd { return m.versions(name, w.Version) }},
 		item{label: "All settings", run: func(m *model) tea.Cmd { m.allRow = 0; m.allSettings(name); return nil }},
 		item{label: "Delete world", run: func(m *model) tea.Cmd { m.deleteWorld(name); return nil }})
 	m.pick("Settings for "+name, items)
 	m.list.reload = f.open
 	m.list.row, m.list.selected = &m.settingsRow, m.settingsRow
+}
+
+// autoDetail says whether automatic backups are on, and how the last one went.
+func (m *model) autoDetail(w store.World) string {
+	last := m.store.Auto(w.Name)
+	switch {
+	case w.BackupFolder == "":
+		return "off"
+	case last.Error != "":
+		return "failed"
+	case last.Folder != w.BackupFolder || last.Time.IsZero():
+		return "on, none yet"
+	}
+	return "last " + shortTime(last.Time)
+}
+
+// autoBackup has the settings for a world's automatic backups.
+func (m *model) autoBackup(name string) {
+	w, err := m.store.World(name)
+	if err != nil {
+		m.say(err.Error(), true)
+		return
+	}
+	f := m.worldForm(name, func(m *model) { m.autoBackup(name) })
+	folder, note := "none", "Choose a folder to turn these on, such as one that Google Drive, Proton Drive or iCloud syncs."
+	if w.BackupFolder != "" {
+		folder, note = "change", "Backed up to "+w.BackupFolder+" if the world has changed. Restore one from Backups."
+	}
+	m.pick("Automatic backup of "+name, []item{
+		{label: "Folder", detail: folder, run: func(m *model) tea.Cmd { m.autoFolder(name, w.BackupFolder); return nil }},
+		f.choice("How often", "Back up at most", store.BackupHours, "", everyHours, "1", "3", "6", "12", "24"),
+		f.choice("Keep", "Backups to keep in the folder", store.BackupKeep, "", newest, "1", "3", "5", "8", "10", "20"),
+	})
+	m.list.back = func(m *model) { m.settings(name) }
+	m.list.reload = f.open
+	m.list.note = note
+}
+
+func everyHours(n string) string {
+	if n == "1" {
+		return "every hour"
+	}
+	return "every " + n + " hours"
+}
+
+func newest(n string) string { return "newest " + n }
+
+// autoFolder asks where a world's automatic backups should go.
+func (m *model) autoFolder(name, current string) {
+	m.ask("Automatic backup folder for "+name, "Paste the folder's full path, or leave it empty for no automatic backups.", current, func(m *model, typed string) tea.Cmd {
+		m.autoBackup(name)
+		m.send(sup.Request{Op: "set", World: name, Key: store.BackupFolder, Value: pastedPath(typed)})
+		return nil
+	})
+	m.question.back = func(m *model) { m.autoBackup(name) }
 }
 
 // iconDetail says what a world's picture is.
@@ -162,7 +218,7 @@ func (m *model) icon(name, version string) {
 // iconFile asks which picture file to use.
 func (m *model) iconFile(name, version string) {
 	m.ask("Custom icon for "+name, "Paste the file's full path, or drag the file into this window. PNG, JPEG or GIF; the middle square is used.", "", func(m *model, typed string) tea.Cmd {
-		path := picturePath(typed)
+		path := pastedPath(typed)
 		if path == "" {
 			m.icon(name, version)
 			return nil
@@ -174,9 +230,9 @@ func (m *model) iconFile(name, version string) {
 	m.question.back = func(m *model) { m.icon(name, version) }
 }
 
-// picturePath turns what was typed, pasted or dropped into a full path. The
+// pastedPath turns what was typed, pasted or dropped into a full path. The
 // supervisor runs somewhere else, so a relative one would mean another file.
-func picturePath(typed string) string {
+func pastedPath(typed string) string {
 	p := strings.TrimSpace(typed)
 	if len(p) > 1 && (p[0] == '"' || p[0] == '\'') && p[len(p)-1] == p[0] {
 		p = p[1 : len(p)-1]
@@ -303,9 +359,14 @@ func (m *model) deleteWorld(name string) {
 func (m *model) worldForm(name string, open func(*model)) form {
 	return form{
 		get: func(key, fallback string) string {
-			if key == store.Memory {
-				w, _ := m.store.World(name)
+			w, _ := m.store.World(name)
+			switch key {
+			case store.Memory:
 				return fmt.Sprint(w.MemoryMB)
+			case store.BackupHours:
+				return fmt.Sprint(w.BackupHours)
+			case store.BackupKeep:
+				return fmt.Sprint(w.BackupKeep)
 			}
 			return m.store.Property(name, key, fallback)
 		},

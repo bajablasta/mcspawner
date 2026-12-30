@@ -83,9 +83,14 @@ type World struct {
 	// Owner is the account id that Prepare last made the operator, so that it
 	// notices when the username has been changed since.
 	Owner string `json:"owner,omitempty"`
+	// BackupFolder is where automatic backups go, or empty for none.
+	BackupFolder string `json:"backupFolder,omitempty"`
+	BackupHours  int    `json:"backupHours,omitempty"`
+	BackupKeep   int    `json:"backupKeep,omitempty"`
 	// These are only filled in by Worlds. LastPlayed is zero before the first start.
 	LastPlayed time.Time `json:"-"`
 	Port       int       `json:"-"`
+	AutoError  string    `json:"-"` // why the last automatic backup failed
 	// Damaged is set by Find when only the name is certain. All that such a
 	// world can do is go back to a backup.
 	Damaged bool `json:"-"`
@@ -141,6 +146,7 @@ func (s Store) Worlds() ([]World, error) {
 				w.LastPlayed = info.LastPlayed
 			}
 			w.Port = s.Port(w.Name)
+			w.AutoError = s.Auto(w.Name).Error
 			out = append(out, w)
 		}
 	}
@@ -170,6 +176,12 @@ func (s Store) World(name string) (World, error) {
 	w.Name = name
 	if w.MemoryMB <= 0 {
 		w.MemoryMB = DefaultMemoryMB
+	}
+	if w.BackupHours <= 0 {
+		w.BackupHours = DefaultBackupHours
+	}
+	if w.BackupKeep <= 0 {
+		w.BackupKeep = DefaultBackupKeep
 	}
 	return w, nil
 }
@@ -262,6 +274,9 @@ func (s Store) place(tmp string, w World, props map[string]string) error {
 		return err
 	}
 	if err := s.setAside(w.Name); err != nil {
+		return err
+	}
+	if err := s.forgetAuto(w.Name); err != nil {
 		return err
 	}
 	return Rename(tmp, s.WorldDir(w.Name))

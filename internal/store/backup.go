@@ -27,6 +27,7 @@ const (
 	BeforeUpdate  = "before-update"
 	BeforeDelete  = "deleted"
 	BeforeMods    = "before-mods"
+	Auto          = "auto" // kept in the world's BackupFolder instead, see AutoBackups
 )
 
 type Backup struct {
@@ -40,7 +41,11 @@ func (s Store) BackupDir(name string) string { return filepath.Join(s.Root, "bac
 
 // Backups lists a world's backups, newest first.
 func (s Store) Backups(name string) ([]Backup, error) {
-	entries, err := os.ReadDir(s.BackupDir(name))
+	return listBackups(s.BackupDir(name))
+}
+
+func listBackups(dir string) ([]Backup, error) {
+	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -75,6 +80,8 @@ func (s Store) Backups(name string) ([]Backup, error) {
 	return out, nil
 }
 
+func notBackedUp(rel string) bool { return rel == "logs" || rel == fabricCache }
+
 // Backup archives a world's whole folder except its logs and what Fabric can
 // make again. If check fails once the files are read, the archive is thrown
 // away. Afterwards, the oldest backups make room.
@@ -86,7 +93,7 @@ func (s Store) Backup(name, kind string, progress func(int), check func() error)
 func (s Store) backup(name, kind, keep string, progress func(int), check func() error) (Backup, error) {
 	var b Backup
 	root := s.WorldDir(name)
-	files, total, err := listFiles(root, func(rel string) bool { return rel == "logs" || rel == fabricCache })
+	files, total, err := listFiles(root, notBackedUp)
 	if err != nil {
 		return b, err
 	}
@@ -105,7 +112,7 @@ func (s Store) backup(name, kind, keep string, progress func(int), check func() 
 	}
 	tmp := dest + ".part"
 	defer os.Remove(tmp)
-	if err := writeZip(tmp, files, total, progress); err != nil {
+	if err := writeZip(tmp, files, total, progress, check); err != nil {
 		return b, err
 	}
 	if check != nil {
@@ -128,7 +135,7 @@ func (s Store) backup(name, kind, keep string, progress func(int), check func() 
 	return b, nil
 }
 
-func writeZip(path string, files []worldFile, total int64, progress func(int)) (err error) {
+func writeZip(path string, files []worldFile, total int64, progress func(int), check func() error) (err error) {
 	out, err := os.Create(path)
 	if err != nil {
 		return err
@@ -138,6 +145,11 @@ func writeZip(path string, files []worldFile, total int64, progress func(int)) (
 	zw.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, flate.BestSpeed) })
 	var done int64
 	for _, f := range files {
+		if check != nil {
+			if err := check(); err != nil {
+				return err
+			}
+		}
 		if err := addFile(zw, f); err != nil && !gone(f.path) {
 			return err
 		}
@@ -217,6 +229,21 @@ func (s Store) swap(name, tmp, old string) error {
 	if err != nil {
 		return err
 	}
+	// Nor should going back to a backup change the automatic ones.
+	keep := s.Auto(name).Chosen
+	if now, err := s.World(name); err == nil {
+		keep = &AutoSettings{now.BackupFolder, now.BackupHours, now.BackupKeep}
+	}
+	if keep != nil {
+		var w World
+		if err := ReadJSON(filepath.Join(tmp, worldInfo), &w); err != nil {
+			return err
+		}
+		w.BackupFolder, w.BackupHours, w.BackupKeep = keep.Folder, keep.Hours, keep.Keep
+		if err := WriteJSON(filepath.Join(tmp, worldInfo), w); err != nil {
+			return err
+		}
+	}
 	if err := Rename(s.WorldDir(name), old); err != nil {
 		return fmt.Errorf("the world's files are in use, so nothing was changed: %w", err)
 	}
@@ -281,7 +308,7 @@ func (s Store) Recover() error {
 				errs = errors.Join(errs, Rename(path, s.WorldDir(name)))
 				continue
 			}
-		} else if !slices.ContainsFunc([]string{".new-", ".import-", ".restore-", ".deleted-"}, func(step string) bool { return strings.HasPrefix(e.Name(), step) }) {
+		} else if !slices.ContainsFunc([]string{".new-", ".import-", ".restore-", ".deleted-", ".auto-"}, func(step string) bool { return strings.HasPrefix(e.Name(), step) }) {
 			continue
 		}
 		errs = errors.Join(errs, os.RemoveAll(path))

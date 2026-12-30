@@ -9,11 +9,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf16"
 )
 
-// Memory is the one setting kept outside server.properties.
+// Memory is kept outside server.properties, like the settings for automatic backups.
 const Memory = "memory"
 
 type Setting struct{ Key, Value string }
@@ -89,12 +90,27 @@ func (s Store) Set(name, key, value string) error {
 	if err != nil {
 		return err
 	}
-	if key == Memory {
+	if key == Memory || key == BackupHours || key == BackupKeep {
 		if err := CheckSetting(key, value); err != nil {
 			return err
 		}
-		w.MemoryMB, _ = strconv.Atoi(value)
-		return WriteJSON(s.worldFile(w.Name), w)
+		n, _ := strconv.Atoi(value)
+		switch key {
+		case Memory:
+			w.MemoryMB = n
+		case BackupHours:
+			w.BackupHours = n
+		case BackupKeep:
+			w.BackupKeep = n
+		}
+		return s.saveSettings(w, key)
+	}
+	if key == BackupFolder {
+		if value != "" {
+			value = filepath.Clean(value)
+		}
+		w.BackupFolder = value // see CheckBackupFolder
+		return s.saveSettings(w, key)
 	}
 	if IsPort(key) {
 		placing.Lock()
@@ -125,6 +141,19 @@ func (s Store) Set(name, key, value string) error {
 	return writeFile(s.propsFile(w.Name), text)
 }
 
+// saveSettings writes the ones kept outside server.properties.
+func (s Store) saveSettings(w World, key string) error {
+	if err := WriteJSON(s.worldFile(w.Name), w); err != nil || !IsBackup(key) {
+		return err
+	}
+	return s.changeAuto(w.Name, func(d *AutoBackup) {
+		d.Chosen = &AutoSettings{w.BackupFolder, w.BackupHours, w.BackupKeep}
+		if key == BackupFolder { // starts over, even if it's the same one
+			d.Time, d.Saved, d.Error = time.Time{}, time.Time{}, ""
+		}
+	})
+}
+
 // common settings can be set before the server has written its full file.
 var common = []string{"difficulty", "gamemode", "max-players", "view-distance", "white-list", "enforce-whitelist", "server-port", "server-ip", "motd", "online-mode"}
 
@@ -139,6 +168,7 @@ var choices = map[string][]string{
 }
 
 var ranges = map[string][2]int{
+	BackupHours: {1, 168}, BackupKeep: {1, 100},
 	"max-players": {1, 1000}, "view-distance": {3, 32}, "simulation-distance": {3, 32}, "server-port": {1, 65535}, "rcon.port": {1, 65535}, "query.port": {1, 65535},
 }
 

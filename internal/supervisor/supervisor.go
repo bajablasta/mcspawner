@@ -35,10 +35,18 @@ type supervisor struct {
 	idle      time.Time
 	closing   bool            // making way for a newer build
 	exporting map[string]bool // singleplayer names being written, in lower case
+
+	// Automatic backups:
+	nextAuto   time.Time            // when to look for ones that are due
+	retryAuto  map[string]time.Time // when to try again after a failure, by lower-case name
+	lookedAuto map[string]time.Time // when it was checked that there still is one
+	autos      map[string]time.Time // the ones being made, by autoKey, since when
+	packing    sync.Mutex           // held while one reads a world, without the lock above
 }
 
 func newSupervisor(s store.Store, l net.Listener) *supervisor {
-	return &supervisor{store: s, listener: l, servers: map[string]*server{}, clients: map[chan Event]struct{}{}, exporting: map[string]bool{}, idle: time.Now()}
+	return &supervisor{store: s, listener: l, servers: map[string]*server{}, clients: map[chan Event]struct{}{}, exporting: map[string]bool{}, idle: time.Now(),
+		nextAuto: time.Now().Add(autoCheck), retryAuto: map[string]time.Time{}, lookedAuto: map[string]time.Time{}, autos: map[string]time.Time{}}
 }
 
 // Serve runs until every server is stopped and nobody has been connected for a
@@ -105,6 +113,11 @@ func (sv *supervisor) each() []*server {
 }
 
 func (sv *supervisor) busy() bool {
+	for _, since := range sv.autos {
+		if time.Since(since) < autoPatience {
+			return true
+		}
+	}
 	return slices.ContainsFunc(sv.each(), func(s *server) bool { return s.live() || s.state.Task != "" || !s.diedAt.IsZero() })
 }
 
@@ -160,6 +173,7 @@ func (sv *supervisor) tick(l net.Listener) {
 			}
 		}
 		sv.forget(forgetAfter)
+		sv.startAuto()
 		if len(sv.clients) > 0 || sv.busy() {
 			sv.idle = time.Now()
 		}
@@ -217,6 +231,8 @@ func (sv *supervisor) handle(c net.Conn) {
 		}
 		if isJob(r.Op) {
 			go func() { reply(sv.job(r)) }()
+		} else if r.Op == "set" && r.Key == store.BackupFolder { // that folder may take long to answer
+			go func() { reply(sv.do(r)) }()
 		} else {
 			reply(sv.do(r))
 		}
@@ -253,6 +269,21 @@ func (sv *supervisor) broadcast(ev Event) {
 }
 
 func (sv *supervisor) do(r Request) (string, error) {
+	switch r.Op {
+	case "set":
+		if r.Key == store.BackupFolder {
+			if err := sv.store.CheckBackupFolder(r.Value); err != nil {
+				return "", err
+			}
+		}
+		sv.giveWay(r.World)
+	case "start", "stop", "restart", "kill":
+		sv.giveWay(r.World)
+	case "separate":
+		for _, name := range sv.store.SharedPort() {
+			sv.giveWay(name)
+		}
+	}
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
 	switch r.Op {

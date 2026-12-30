@@ -54,14 +54,14 @@ func TestIconChoices(t *testing.T) {
 	}
 }
 
-func TestPicturePath(t *testing.T) {
+func TestPastedPath(t *testing.T) {
 	want := filepath.Join(t.TempDir(), "my picture.png")
 	for _, typed := range []string{want, " \"" + want + "\" ", "'" + want + "'"} {
-		if got := picturePath(typed); got != want {
+		if got := pastedPath(typed); got != want {
 			t.Errorf("%q: %q", typed, got)
 		}
 	}
-	if picturePath("  ") != "" || !filepath.IsAbs(picturePath("a.png")) || !filepath.IsAbs(picturePath("~/a.png")) {
+	if pastedPath("  ") != "" || !filepath.IsAbs(pastedPath("a.png")) || !filepath.IsAbs(pastedPath("~/a.png")) {
 		t.Error("empty or relative paths")
 	}
 }

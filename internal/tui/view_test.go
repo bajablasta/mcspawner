@@ -47,6 +47,11 @@ func TestFitsPhone(t *testing.T) {
 			}
 			m.sharedPort()
 		}, []string{"Which world keeps", "A really", "Shaolin", "running", "new ports"}},
+		"automatic backup": {func(m *model) {
+			m.store.CreateWorld("Shaolin", "26.4.1")
+			m.store.Set("Shaolin", store.BackupFolder, t.TempDir())
+			m.autoBackup("Shaolin")
+		}, []string{"Folder", "How often", "every 3 hours", "newest 1", "back"}},
 		"settings": {func(m *model) {
 			m.store.CreateWorld("Shaolin", "26.4.1")
 			m.homeKey("e")
@@ -554,5 +559,26 @@ func TestNewOwnerIsExplained(t *testing.T) {
 	m.update(ownerMsg{store.Player{UUID: "2", Name: "Me"}})
 	if !strings.Contains(m.notice, "instead of Typo") {
 		t.Fatal(m.notice)
+	}
+}
+
+// The backups here can be used while the automatic ones are looked for.
+func TestBackupsShowsAutomaticOnesLater(t *testing.T) {
+	m := phone(t)
+	m.store.CreateWorld("Shaolin", "26.4.1")
+	if _, err := m.store.Backup("Shaolin", store.Manual, func(int) {}, nil); err != nil {
+		t.Fatal(err)
+	}
+	folder := t.TempDir()
+	os.WriteFile(filepath.Join(m.store.Root, "auto.json"), []byte(fmt.Sprintf(`{"shaolin": {"folder": %q, "dirs": {%q: %q}}}`, folder, folder, folder)), 0o644)
+	os.WriteFile(filepath.Join(folder, "2026-01-01_00-00-00_auto.zip"), nil, 0o644)
+	found := m.backups()
+	if len(m.list.items) != 2 {
+		t.Fatalf("%d rows at first", len(m.list.items))
+	}
+	m.list.selected = 1
+	m.Update(found())
+	if len(m.list.items) != 3 || m.list.selected != 1 || !strings.Contains(m.list.items[2].detail, "automatic") {
+		t.Errorf("%+v, on %d", m.list.items, m.list.selected)
 	}
 }

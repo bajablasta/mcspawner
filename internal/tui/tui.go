@@ -512,7 +512,7 @@ func (m *model) homeKey(s string) tea.Cmd {
 		}
 	case "b":
 		if len(m.worlds) > 0 {
-			m.backups()
+			return m.backups()
 		}
 	case "q":
 		return tea.Quit

@@ -90,6 +90,9 @@ func (s Store) Undelete(dir, name string, progress func(int)) error {
 		if err := Rename(s.BackupDir(dir), s.BackupDir(name)); err != nil {
 			return err
 		}
+		if err := s.moveAuto(dir, name); err != nil {
+			return err
+		}
 	}
 	return Rename(tmp, s.WorldDir(name))
 }
@@ -99,7 +102,7 @@ func (s Store) unpackBackup(dir, file, dest string, progress func(int)) error {
 	if err := os.RemoveAll(dest); err != nil {
 		return err
 	}
-	if err := unpack(filepath.Join(s.BackupDir(dir), file), dest, progress); err != nil {
+	if err := unpack(s.backupFile(dir, file), dest, progress); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("no backup called %q", file)
 		}
@@ -130,6 +133,9 @@ func (s Store) setAside(name string) error {
 			to := fmt.Sprintf("%s~%d", from, i)
 			if _, err := os.Stat(to); errors.Is(err, os.ErrNotExist) {
 				if err := Rename(from, to); err != nil {
+					return err
+				}
+				if err := s.moveAuto(e.Name(), filepath.Base(to)); err != nil {
 					return err
 				}
 				break
