@@ -124,3 +124,107 @@ func TestStuckFolder(t *testing.T) {
 		t.Errorf("%+v", last)
 	}
 }
+
+// Backing up by hand also puts a copy in the folder, listed only once.
+func TestManualBackupIsCopied(t *testing.T) {
+	sv, s := running(t, "A")
+	s[0].stdin = saver{s[0], sv}
+	folder := t.TempDir()
+	played(t, sv, "A", folder)
+	msg, err := sv.job(Request{Op: "backup", World: "A"})
+	if err != nil || !strings.Contains(msg, "with a copy") {
+		t.Fatal(msg, err)
+	}
+	w, _ := sv.store.World("A")
+	if sv.store.AutoDue(w, time.Now().Add(24*time.Hour)) {
+		t.Error("the same state would be copied again")
+	}
+	here, _ := sv.store.Backups("A")
+	there, err := sv.store.AutoBackups("A")
+	if err != nil || len(here) != 1 || len(there) != 1 || len(store.MergeBackups(here, there)) != 1 {
+		t.Fatalf("%+v %+v %v", here, there, err)
+	}
+	// Once it's gone here, the copy can still be restored.
+	os.Remove(filepath.Join(sv.store.BackupDir("A"), here[0].File))
+	s[0].state.Phase = Stopped
+	if err := sv.restore("A", there[0].File); err != nil {
+		t.Error(err)
+	}
+
+	// Without the folder, there's still the one here.
+	os.RemoveAll(folder)
+	msg, err = sv.job(Request{Op: "backup", World: "A"})
+	if err != nil || !strings.Contains(msg, "only on this computer") || sv.store.Auto("A").Error == "" {
+		t.Error(msg, err)
+	}
+}
+
+// A copy that had to wait mustn't push out a newer backup, or get lost.
+func TestLateCopy(t *testing.T) {
+	sv, s := running(t, "A")
+	s[0].state.Phase = Stopped
+	folder := t.TempDir()
+	played(t, sv, "A", folder)
+	w, _ := sv.store.World("A")
+	level := filepath.Join(sv.store.WorldDir("A"), "world", "level.dat")
+	early := time.Now().Add(-time.Hour)
+	os.Chtimes(level, early, early)
+	sv.autos[autoKey(w)] = time.Now() // an automatic one is on its way
+
+	done := make(chan string)
+	go func() {
+		msg, _ := sv.job(Request{Op: "backup", World: "A"})
+		done <- msg
+	}()
+	for list := []store.Backup(nil); len(list) == 0; time.Sleep(10 * time.Millisecond) {
+		list, _ = sv.store.Backups("A")
+	}
+	for busy := true; busy; time.Sleep(10 * time.Millisecond) {
+		sv.mu.Lock()
+		busy = s[0].state.Task != ""
+		sv.mu.Unlock()
+	}
+	sv.mu.Lock()
+	delete(sv.autos, autoKey(w))
+	if !sv.busy() {
+		t.Error("could end before the copy is made")
+	}
+	sv.autos[autoKey(w)] = time.Now()
+	sv.mu.Unlock()
+	now := time.Now().Add(-time.Minute)
+	os.Chtimes(level, now, now)
+	file, saved, err := sv.store.PackAuto("A", func(int) {}, func() error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sv.store.SendAuto(w, file, saved); err != nil {
+		t.Fatal(err)
+	}
+	sv.mu.Lock()
+	delete(sv.autos, autoKey(w))
+	sv.mu.Unlock()
+	if msg := <-done; !strings.Contains(msg, "already has a newer one") {
+		t.Error(msg)
+	}
+	if list, _ := sv.store.AutoBackups("A"); len(list) != 1 || list[0].Kind != store.Auto || !sv.store.Auto("A").Saved.Equal(saved) {
+		t.Errorf("%+v", list)
+	}
+	if left, _ := filepath.Glob(filepath.Join(sv.store.WorldsDir(), ".auto-*")); len(left) != 0 || len(sv.autos) != 0 {
+		t.Error("left behind:", left, sv.autos)
+	}
+}
+
+func TestCopyToStuckFolder(t *testing.T) {
+	sv, s := running(t, "A")
+	s[0].state.Phase = Stopped
+	played(t, sv, "A", t.TempDir())
+	w, _ := sv.store.World("A")
+	sv.autos[autoKey(w)] = time.Now().Add(-2 * autoPatience)
+	msg, err := sv.job(Request{Op: "backup", World: "A"})
+	if err != nil || !strings.Contains(msg, "isn't responding") || sv.store.Auto("A").Error == "" {
+		t.Error(msg, err)
+	}
+	if len(sv.autos) != 1 {
+		t.Error("the stuck one isn't known any more, or the copy still is")
+	}
+}

@@ -320,7 +320,7 @@ func (m *model) listBackups(name string, list []store.Backup) {
 		when := shortTime(b.Time)
 		detail := sup.Size(b.Size)
 		if b.Kind != store.Manual {
-			detail += " · " + map[string]string{store.BeforeSwitch: "on switch", store.BeforeRestore: "pre-restore", store.BeforeUpdate: "pre-update", store.BeforeMods: "pre-mods", store.BeforeDelete: "on delete", store.Auto: "automatic"}[b.Kind]
+			detail += " · " + map[string]string{store.BeforeSwitch: "on switch", store.BeforeRestore: "pre-restore", store.BeforeUpdate: "pre-update", store.BeforeMods: "pre-mods", store.BeforeDelete: "on delete", store.Auto: "automatic", store.ManualCopy: "manual copy"}[b.Kind]
 		}
 		items = append(items, item{id: b.File, label: when, detail: strings.TrimSuffix(detail, " · "), run: func(m *model) tea.Cmd {
 			m.confirmRestore(name, b.File, when)
