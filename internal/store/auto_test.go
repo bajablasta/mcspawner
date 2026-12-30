@@ -24,11 +24,11 @@ func always() error { return nil }
 
 func sendAuto(t *testing.T, s Store) {
 	t.Helper()
-	file, saved, err := s.PackAuto("W", quiet, always)
+	w, _ := s.World("W") // with its own capitals, which matter on Linux
+	file, saved, err := s.PackAuto(w.Name, quiet, always)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, _ := s.World("W")
 	if err := s.SendAuto(w, file, saved); err != nil {
 		t.Fatal(err)
 	}
