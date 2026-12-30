@@ -78,3 +78,5 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
 Set `MCSPAWNER_ROOT` to use another folder. `mcspawner help` lists commands for scripts.
 
 Want to work on mcspawner itself? See [Development](docs/development.md).
+
+mcspawner is available under the [MIT License](LICENSE).
