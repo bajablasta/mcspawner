@@ -59,6 +59,8 @@ Runs on **Windows, macOS and Linux**, on Intel/AMD and ARM.
   world is running. Only the newest is kept, in a folder named after the world. You can
   change how often and how many. They're listed with the other backups when you press `b`.
   Backing up yourself also puts a copy there, which counts as one of them.
+  The backups made before an update, restore, delete or mod change stay only on this
+  computer.
   mcspawner can't tell whether the upload worked, so check on it now and then.
 - **Deleting** a world makes a final backup and keeps its others. Press `n` to bring it back.
   To remove it for good, delete its folder from `backups` too.
