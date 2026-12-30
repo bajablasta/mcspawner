@@ -130,14 +130,15 @@ func (s Store) AutoBackups(name string) (list []Backup, err error) {
 
 func listAutos(dir string) ([]Backup, error) {
 	list, err := listBackups(dir)
-	return slices.DeleteFunc(list, func(b Backup) bool { return b.Kind != Auto }), err
+	return slices.DeleteFunc(list, func(b Backup) bool { return b.Kind != Auto && b.Kind != ManualCopy }), err
 }
 
 // MergeBackups puts automatic backups between a world's others, newest first.
 func MergeBackups(list, autos []Backup) []Backup {
 	out := slices.Clone(list)
 	for _, b := range autos {
-		if !slices.ContainsFunc(list, func(have Backup) bool { return have.File == b.File }) {
+		file := strings.Replace(b.File, ManualCopy, Manual, 1) // what it's a copy of, if it is one
+		if !slices.ContainsFunc(list, func(have Backup) bool { return have.File == b.File || have.File == file }) {
 			out = append(out, b)
 		}
 	}
@@ -164,8 +165,8 @@ func (s Store) AutoFailed(name string, why error) error {
 	return s.changeAuto(name, func(d *AutoBackup) { d.Error = why.Error() })
 }
 
-// lastSaved is when Minecraft last saved a world.
-func (s Store) lastSaved(name string) (time.Time, error) {
+// LastSaved is when Minecraft last saved a world.
+func (s Store) LastSaved(name string) (time.Time, error) {
 	info, err := os.Stat(filepath.Join(s.WorldDir(name), "world", "level.dat"))
 	if err != nil {
 		return time.Time{}, err
@@ -179,7 +180,7 @@ func (s Store) AutoDue(w World, now time.Time) bool {
 	if w.BackupFolder == "" {
 		return false
 	}
-	saved, err := s.lastSaved(w.Name)
+	saved, err := s.LastSaved(w.Name)
 	if err != nil {
 		return false // never started
 	}
@@ -195,7 +196,7 @@ func (s Store) AutoDue(w World, now time.Time) bool {
 // folder after all, such as when somebody emptied it. Like AutoBackups, it can
 // take long.
 func (s Store) AutoMissing(w World) bool {
-	if _, err := s.lastSaved(w.Name); err != nil || w.BackupFolder == "" {
+	if _, err := s.LastSaved(w.Name); err != nil || w.BackupFolder == "" {
 		return false
 	}
 	list, err := listAutos(s.Auto(w.Name).Dirs[w.BackupFolder])
@@ -206,7 +207,7 @@ func (s Store) AutoMissing(w World) bool {
 // They're separate because a synced folder can be slow, and a running world
 // mustn't have to hold off saving for that long. It ends early if check fails.
 func (s Store) PackAuto(name string, progress func(int), check func() error) (file string, saved time.Time, err error) {
-	if saved, err = s.lastSaved(name); err != nil {
+	if saved, err = s.LastSaved(name); err != nil {
 		return "", saved, err
 	}
 	files, total, err := listFiles(s.WorldDir(name), notBackedUp)
@@ -214,7 +215,7 @@ func (s Store) PackAuto(name string, progress func(int), check func() error) (fi
 		return "", saved, err
 	}
 	// An earlier one may still be on its way to a slow folder.
-	file = s.staging("auto-"+strconv.FormatInt(time.Now().UnixNano(), 36), name)
+	file = s.autoStaging(name)
 	err = writeZip(file, files, total, progress, check)
 	if err == nil {
 		err = check()
@@ -226,10 +227,45 @@ func (s Store) PackAuto(name string, progress func(int), check func() error) (fi
 	return file, saved, nil
 }
 
+func (s Store) autoStaging(name string) string {
+	return s.staging("auto-"+strconv.FormatInt(time.Now().UnixNano(), 36), name)
+}
+
 // SendAuto puts what PackAuto made in the world's folder, and then removes
 // the oldest ones there.
 func (s Store) SendAuto(w World, file string, saved time.Time) error {
 	defer os.Remove(file)
+	now := time.Now().Truncate(time.Second)
+	return s.send(w, file, now.Format(stampLayout)+"_"+Auto+".zip", now, saved)
+}
+
+// PackCopy gets a manual backup ready for SendCopy. On Windows, reading it where
+// it is would keep its folder from being renamed, for as long as sending takes.
+func (s Store) PackCopy(name string, b Backup) (file string, err error) {
+	file = s.autoStaging(name)
+	if err := copyFile(filepath.Join(s.BackupDir(name), b.File), file); err != nil {
+		os.Remove(file)
+		return "", err
+	}
+	return file, nil
+}
+
+// ErrNewer means that a later state of the world is in its folder already.
+var ErrNewer = errors.New("a newer backup is already there")
+
+// SendCopy also puts a manual backup in the world's folder. There it counts as
+// one of the automatic ones.
+func (s Store) SendCopy(w World, file string, b Backup, saved time.Time) error {
+	defer os.Remove(file)
+	// It may have had to wait, and mustn't take the place of a newer one.
+	last := s.Auto(w.Name)
+	if last.Folder == w.BackupFolder && last.Saved.After(saved) && !last.Saved.After(time.Now()) {
+		return ErrNewer
+	}
+	return s.send(w, file, strings.Replace(b.File, Manual, ManualCopy, 1), b.Time, saved)
+}
+
+func (s Store) send(w World, file, name string, made, saved time.Time) error {
 	// Not created if it's missing: the drive may just not be connected.
 	if err := checkFolder(w.BackupFolder); err != nil {
 		return err
@@ -241,8 +277,7 @@ func (s Store) SendAuto(w World, file string, saved time.Time) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	now := time.Now().Truncate(time.Second)
-	dest := filepath.Join(dir, now.Format(stampLayout)+"_"+Auto+".zip")
+	dest := filepath.Join(dir, name)
 	part := filepath.Join(dir, "unfinished.part")
 	defer os.Remove(part)
 	if err := copyFile(file, part); err != nil {
@@ -256,12 +291,12 @@ func (s Store) SendAuto(w World, file string, saved time.Time) error {
 		return nil
 	}
 	if err := s.changeAuto(w.Name, func(d *AutoBackup) {
-		d.Folder, d.Time, d.Saved, d.Error = w.BackupFolder, now, saved, ""
+		d.Folder, d.Time, d.Saved, d.Error = w.BackupFolder, made, saved, ""
 	}); err != nil {
 		return err
 	}
 	// The new one is safe by now, so trouble with old ones can wait.
-	if err := pruneAuto(dir, filepath.Base(dest), w.BackupKeep); err != nil {
+	if err := pruneAuto(dir, name, w.BackupKeep); err != nil {
 		log.Printf("old automatic backups of %s: %v", w.Name, err)
 	}
 	return nil

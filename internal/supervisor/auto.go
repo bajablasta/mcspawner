@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ const (
 	autoCheck    = time.Minute      // how often to look for worlds that are due
 	autoRetry    = time.Hour        // after a failure
 	autoPatience = 30 * time.Minute // before a folder counts as stuck
+	copyWait     = 30 * time.Second // before a manual backup is reported without its copy
 )
 
 // notNow is why something can't be done at the moment, though nothing is wrong.
@@ -178,4 +180,94 @@ func (sv *supervisor) packAuto(w *store.World) (file string, saved time.Time, er
 		return err
 	})
 	return file, saved, err
+}
+
+// manualBackup backs a world up here, and puts a copy in its folder for
+// automatic backups if it has one.
+func (sv *supervisor) manualBackup(name string) (string, error) {
+	var w store.World
+	var b store.Backup
+	var saved time.Time
+	pending := ""
+	err := sv.whileQuiet("Backing up", name, func(now store.World, progress func(int), check func() error) (err error) {
+		w = now
+		saved, _ = sv.store.LastSaved(w.Name) // zero if it was never started
+		b, err = sv.store.Backup(w.Name, store.Manual, progress, check)
+		if err == nil && w.BackupFolder != "" {
+			// Before the world stops being busy, so that the supervisor stays.
+			pending = autoKey(w) + "\n" + b.File
+			sv.mu.Lock()
+			sv.autos[pending] = time.Now()
+			sv.mu.Unlock()
+		}
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	msg := fmt.Sprintf("Backed up %s (%s)", w.Name, Size(b.Size))
+	if pending == "" {
+		return msg, nil
+	}
+	copied := make(chan error, 1)
+	go func() { copied <- sv.sendCopy(w, b, saved, pending) }()
+	select {
+	case err := <-copied:
+		if err == store.ErrNewer {
+			return msg + ". Its backup folder already has a newer one", nil
+		}
+		if err != nil {
+			return fmt.Sprintf("%s, but only on this computer: %v", msg, err), nil
+		}
+		return msg + ", with a copy in its backup folder", nil
+	case <-time.After(copyWait):
+		return msg + ". The copy to its backup folder is still under way", nil
+	}
+}
+
+// sendCopy finishes what manualBackup began, which is in autos as pending.
+func (sv *supervisor) sendCopy(w store.World, b store.Backup, saved time.Time, pending string) error {
+	key := autoKey(w)
+	file, err := sv.store.PackCopy(w.Name, b)
+	if err == nil {
+		if err = sv.awaitFolder(w); err == nil {
+			err = sv.store.SendCopy(w, file, b, saved)
+			sv.mu.Lock()
+			delete(sv.autos, key)
+			sv.mu.Unlock()
+		} else {
+			os.Remove(file)
+		}
+	}
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	delete(sv.autos, pending)
+	if err != nil && err != store.ErrNewer {
+		sv.autoFailed(w, err)
+	} else {
+		delete(sv.retryAuto, strings.ToLower(w.Name))
+	}
+	sv.broadcast(Event{Reload: true})
+	return err
+}
+
+// awaitFolder claims a world's folder in autos once nothing else is on its way
+// there, unless that seems to be stuck.
+func (sv *supervisor) awaitFolder(w store.World) error {
+	key := autoKey(w)
+	for {
+		sv.mu.Lock()
+		since, taken := sv.autos[key]
+		if !taken {
+			sv.autos[key] = time.Now()
+		}
+		sv.mu.Unlock()
+		switch {
+		case !taken:
+			return nil
+		case time.Since(since) > autoPatience:
+			return fmt.Errorf("%s isn't responding", w.BackupFolder)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }

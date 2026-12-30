@@ -99,6 +99,10 @@ ls "$cloud"/Smoke/*_auto.zip >/dev/null || fail "no automatic backup"
 expect "_auto.zip" "$app" backups Smoke
 expect "Restored Smoke" "$app" restore Smoke "$("$app" backups Smoke | awk '/_auto/ {print $1; exit}')"
 expect "Automatic backups are off" "$app" set Smoke backup-folder ""
+expect "Saved" "$app" set Other backup-folder "$cloud"
+expect "with a copy in its backup folder" "$app" backup Other
+ls "$cloud"/Other/*_manual_auto.zip >/dev/null || fail "no copy of the manual backup"
+expect "Automatic backups are off" "$app" set Other backup-folder ""
 
 echo "-- going back to the backup"
 expect "Restored Smoke" "$app" restore Smoke "$("$app" backups Smoke | awk '/_manual/ {print $1; exit}')"

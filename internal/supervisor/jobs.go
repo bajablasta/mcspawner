@@ -31,11 +31,7 @@ func (sv *supervisor) job(r Request) (string, error) {
 	sv.giveWay(r.World)
 	switch r.Op {
 	case "backup":
-		b, err := sv.backup(r.World)
-		if err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("Backed up %s (%s)", r.World, Size(b.Size)), nil
+		return sv.manualBackup(r.World)
 	case "restore":
 		return "Restored " + r.World, sv.restore(r.World, r.File)
 	case "update":

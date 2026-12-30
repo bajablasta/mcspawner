@@ -27,7 +27,8 @@ const (
 	BeforeUpdate  = "before-update"
 	BeforeDelete  = "deleted"
 	BeforeMods    = "before-mods"
-	Auto          = "auto" // kept in the world's BackupFolder instead, see AutoBackups
+	Auto          = "auto"              // kept in the world's BackupFolder instead, see AutoBackups
+	ManualCopy    = Manual + "_" + Auto // a copy of a manual one, in the same folder
 )
 
 type Backup struct {

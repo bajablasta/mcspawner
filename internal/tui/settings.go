@@ -135,7 +135,7 @@ func (m *model) autoBackup(name string) {
 	f := m.worldForm(name, func(m *model) { m.autoBackup(name) })
 	folder, note := "none", "Choose a folder to turn these on, such as one that Google Drive, Proton Drive or iCloud syncs."
 	if w.BackupFolder != "" {
-		folder, note = "change", "Backed up to "+w.BackupFolder+" if the world has changed. Restore one from Backups."
+		folder, note = "change", "Backed up to "+w.BackupFolder+" if the world has changed, and whenever you back up yourself. Restore one from Backups."
 	}
 	m.pick("Automatic backup of "+name, []item{
 		{label: "Folder", detail: folder, run: func(m *model) tea.Cmd { m.autoFolder(name, w.BackupFolder); return nil }},
